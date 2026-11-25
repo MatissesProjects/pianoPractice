@@ -4,6 +4,7 @@
 
 initKeyboardControls();
 initSustainPedalControl();
+initChordOctaveFx();
 initReviewModalControls();
 initCatalogAndLayerControls();
 initPracticeAndTransportControls();

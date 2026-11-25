@@ -82,6 +82,7 @@ const {
   getRomanNumeralAnalysis,
   buildScoreModel,
   identifyActiveChord,
+  analyzePlayedVoicing,
   STANDARD_KEYBOARD_PRESETS,
   getSongPitchRange,
   evaluateSongKeyboardCompatibility
@@ -172,7 +173,15 @@ function updateActiveChordRecognizer() {
     }
   }
 
-  setChordPillDisplay(Array.from(activeNotesMap.values()));
+  const activeNotesList = Array.from(activeNotesMap.values());
+  setChordPillDisplay(activeNotesList);
+
+  if (typeof applyChordAndOctaveReaction === "function") {
+    const voicing = (typeof analyzePlayedVoicing === "function")
+      ? analyzePlayedVoicing(activeNotesList)
+      : (window.MusicTheory && window.MusicTheory.analyzePlayedVoicing ? window.MusicTheory.analyzePlayedVoicing(activeNotesList) : null);
+    applyChordAndOctaveReaction(voicing);
+  }
 }
 
 // Audio & State
@@ -359,6 +368,9 @@ function resetHeldInputState(filterSource = null) {
   if (!filterSource) {
     activeMouseKeys.clear();
     document.querySelectorAll(".piano-key.active-live").forEach(k => k.classList.remove("active-live"));
+    if (typeof stopChordFxAudio === "function") {
+      stopChordFxAudio();
+    }
   }
   updateActiveChordRecognizer();
   if (typeof updateKeyboardTargetHighlights === "function" && typeof songNoteSteps !== "undefined") {

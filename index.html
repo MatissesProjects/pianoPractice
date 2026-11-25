@@ -1199,13 +1199,24 @@
             <div class="legend-item" title="C:Red, D:Purple, E:Navy, F:Blue, G:Teal, A:Orange, B:Green"><div class="dot" style="background:#ef4444;"></div> Cheat Colors</div>
           </div>
         </div>
+        <div class="octave-span-bar" id="octaveSpanBar" style="display: none;">
+          <div class="octave-span-left">
+            <span class="octave-span-icon" id="octaveSpanIcon">🌌</span>
+            <span class="octave-span-title" id="octaveSpanTitle">Cross-Octave Span</span>
+            <span class="octave-span-detail" id="octaveSpanDetail">C3 ↔ C4 (1 Octave)</span>
+          </div>
+          <div class="octave-span-track">
+            <div class="octave-span-fill" id="octaveSpanFill"></div>
+          </div>
+          <span class="octave-span-badge" id="octaveSpanBadge">Open Voicing</span>
+        </div>
         <div class="piano-scroll">
           <div class="piano-keyboard" id="pianoKeyboard"></div>
         </div>
       </div>
 
       <!-- GUITAR HERO STYLE POLYPHONIC SUSTAIN STAGE -->
-      <div class="sustain-stage">
+      <div class="sustain-stage" id="sustainStage" data-voicing-mode="idle">
         <div class="sustain-header">
           <div class="sustain-title">
             <span>🎸 Live Sustain & Chord Recognizer</span>
@@ -1215,6 +1226,47 @@
             <button type="button" id="sustainPedalBadge" class="range-shift-btn" style="padding:0.2rem 0.55rem; font-size:0.75rem; color:var(--text-muted);" title="MIDI CC 64 Damper Sustain Pedal Status (Click to toggle sustain)">🦶 Damper: OFF</button>
             <span>Active Held Keys: <span id="activeCount" style="color: #fbbf24; font-weight: 700;">0</span></span>
           </div>
+        </div>
+
+        <!-- CHORD & CROSS-OCTAVE REACTIVE FX DECK (Milestone 46) -->
+        <div class="chord-fx-bar" id="chordOctaveFxBar">
+          <label class="layer-toggle chord-fx-master-toggle" title="Enable reactive visual & audio effects that behave differently for chords and cross-octave voicings vs. single notes">
+            <input type="checkbox" id="toggleChordOctaveFx" checked>
+            <span>✨ Chord & Octave FX</span>
+          </label>
+          <div class="chord-fx-control-group">
+            <span class="chord-fx-label">Chord Reaction:</span>
+            <select id="chordFxModeSelect" class="chord-fx-select" aria-label="Chord Reaction Mode" title="What happens differently when you play a chord vs. a single note">
+              <option value="harmonic_bloom" selected>🌸 Harmonic Bloom Pad</option>
+              <option value="chord_arp">🎹 Live Chord Arpeggiator</option>
+              <option value="power_swell">⚡ Chorus & Sparkle Swell</option>
+              <option value="visual_only">🎨 Visuals Only</option>
+            </select>
+          </div>
+          <div class="chord-fx-control-group">
+            <span class="chord-fx-label">Across Octaves:</span>
+            <select id="octaveFxModeSelect" class="chord-fx-select" aria-label="Cross-Octave Effect Mode" title="Special effect when played notes span across octaves (12+ semitones)">
+              <option value="stereo_shimmer" selected>🌌 Wide Stereo + Shimmer</option>
+              <option value="octave_cascade">🌊 Octave Echo Cascade</option>
+              <option value="split_timbre">🎭 Bass + High Shimmer Split</option>
+              <option value="off">Off (Visual Bridge Only)</option>
+            </select>
+          </div>
+          <div class="chord-fx-actions">
+            <button type="button" id="chordFxArpBtn" class="chord-fx-action-btn" title="Arpeggiate / strum the current or last played chord across octaves" disabled>✨ Arp / Strum</button>
+            <button type="button" id="chordFxOctaveEchoBtn" class="chord-fx-action-btn" title="Echo the current or last played notes one octave higher" disabled>⬆️ +1 Oct</button>
+            <button type="button" id="chordFxInvertBtn" class="chord-fx-action-btn" title="Play the next inversion of the current or last played chord" disabled>🔄 Invert</button>
+          </div>
+        </div>
+
+        <!-- LIVE VOICING & OCTAVE-SPAN INSPECTOR CARD -->
+        <div class="chord-voicing-card" id="chordVoicingCard" style="display: none;">
+          <div class="voicing-card-main">
+            <span class="voicing-card-badge" id="voicingCardBadge">CHORD</span>
+            <span class="voicing-card-title" id="voicingCardTitle">C Major</span>
+            <span class="voicing-card-subtitle" id="voicingCardSubtitle">Major Triad • Close Voicing</span>
+          </div>
+          <div class="voicing-card-metrics" id="voicingCardMetrics"></div>
         </div>
 
         <div class="sustain-lanes-container" id="sustainLanesContainer">
@@ -1423,6 +1475,7 @@
   <script src="js/audio-engine.js"></script>
   <script src="js/midi-router.js"></script>
   <script src="js/keyboard-sustain.js"></script>
+  <script src="js/chord-fx.js"></script>
   <script src="js/score-renderer.js"></script>
   <script src="js/playback-practice.js"></script>
   <script src="js/catalog.js"></script>
