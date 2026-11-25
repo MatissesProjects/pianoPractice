@@ -1385,6 +1385,306 @@
     return { name: pitchPills, type: "Multi-Note Cluster", root: bassName };
   }
 
+  // ==========================================
+  // POLYPHONIC VOICING & CROSS-OCTAVE ANALYZER (Milestone 46)
+  // ==========================================
+  const CHORD_FX_MOOD_THEMES = {
+    single: {
+      id: "single",
+      label: "Single Note",
+      accentColor: "#fbbf24",
+      glowColor: "rgba(251, 191, 36, 0.45)",
+      borderColor: "rgba(251, 191, 36, 0.45)",
+      bgTint: "rgba(251, 191, 36, 0.06)"
+    },
+    octave: {
+      id: "octave",
+      label: "Octave Power",
+      accentColor: "#e879f9",
+      glowColor: "rgba(232, 121, 249, 0.55)",
+      borderColor: "rgba(232, 121, 249, 0.55)",
+      bgTint: "rgba(232, 121, 249, 0.09)"
+    },
+    dyad: {
+      id: "dyad",
+      label: "Harmonic Dyad",
+      accentColor: "#38bdf8",
+      glowColor: "rgba(56, 189, 248, 0.5)",
+      borderColor: "rgba(56, 189, 248, 0.5)",
+      bgTint: "rgba(56, 189, 248, 0.08)"
+    },
+    major: {
+      id: "major",
+      label: "Bright Major",
+      accentColor: "#34d399",
+      glowColor: "rgba(52, 211, 153, 0.55)",
+      borderColor: "rgba(52, 211, 153, 0.55)",
+      bgTint: "rgba(16, 185, 129, 0.1)"
+    },
+    minor: {
+      id: "minor",
+      label: "Deep Minor",
+      accentColor: "#818cf8",
+      glowColor: "rgba(129, 140, 248, 0.55)",
+      borderColor: "rgba(129, 140, 248, 0.55)",
+      bgTint: "rgba(99, 102, 241, 0.11)"
+    },
+    dominant: {
+      id: "dominant",
+      label: "Dominant / Jazz",
+      accentColor: "#fb923c",
+      glowColor: "rgba(251, 146, 60, 0.55)",
+      borderColor: "rgba(251, 146, 60, 0.55)",
+      bgTint: "rgba(249, 115, 22, 0.1)"
+    },
+    diminished: {
+      id: "diminished",
+      label: "Tension / Dim-Aug",
+      accentColor: "#f43f5e",
+      glowColor: "rgba(244, 63, 94, 0.55)",
+      borderColor: "rgba(244, 63, 94, 0.55)",
+      bgTint: "rgba(244, 63, 94, 0.1)"
+    },
+    suspended: {
+      id: "suspended",
+      label: "Open Suspended",
+      accentColor: "#22d3ee",
+      glowColor: "rgba(34, 211, 238, 0.55)",
+      borderColor: "rgba(34, 211, 238, 0.55)",
+      bgTint: "rgba(6, 182, 212, 0.1)"
+    },
+    cluster: {
+      id: "cluster",
+      label: "Polychord / Cluster",
+      accentColor: "#f472b6",
+      glowColor: "rgba(244, 114, 182, 0.5)",
+      borderColor: "rgba(244, 114, 182, 0.5)",
+      bgTint: "rgba(236, 72, 153, 0.09)"
+    }
+  };
+
+  function classifyChordMoodTheme(category, chordInfo) {
+    if (category === "single") return CHORD_FX_MOOD_THEMES.single;
+    if (category === "octave") return CHORD_FX_MOOD_THEMES.octave;
+    if (category === "dyad") return CHORD_FX_MOOD_THEMES.dyad;
+    if (category === "cluster") return CHORD_FX_MOOD_THEMES.cluster;
+
+    const name = (chordInfo && chordInfo.name ? chordInfo.name : "").toLowerCase();
+    const type = (chordInfo && chordInfo.type ? chordInfo.type : "").toLowerCase();
+
+    if (type.includes("dim") || type.includes("aug") || name.includes("dim") || name.includes("aug") || name.includes("m7b5")) {
+      return CHORD_FX_MOOD_THEMES.diminished;
+    }
+    if (type.includes("suspended") || name.includes("sus")) {
+      return CHORD_FX_MOOD_THEMES.suspended;
+    }
+    if (type.includes("dominant") || type.includes("9th") || /\b[a-g][#b]?7(\b|\s)/.test(name)) {
+      return CHORD_FX_MOOD_THEMES.dominant;
+    }
+    if (type.includes("minor") || /\b[a-g][#b]?m(\b|7|6|9|\()/.test(name) || name.includes("minor")) {
+      return CHORD_FX_MOOD_THEMES.minor;
+    }
+    return CHORD_FX_MOOD_THEMES.major;
+  }
+
+  /**
+   * Analyzes currently sounding notes to distinguish single notes, dyads, full chords,
+   * octave unisons, and cross-octave / multi-octave voicings, producing structured
+   * visual & audio FX plans.
+   */
+  function analyzePlayedVoicing(activeNotesArray) {
+    if (!activeNotesArray || activeNotesArray.length === 0) return null;
+
+    const normalized = [];
+    const seenMidi = new Set();
+    for (const item of activeNotesArray) {
+      let num = null;
+      let pitch = null;
+      if (typeof item === "string") {
+        num = pitchToMidi(item);
+        pitch = item;
+      } else if (typeof item === "number" && !isNaN(item)) {
+        num = Math.round(item);
+        pitch = midiToPitch(num);
+      } else if (item && typeof item.num === "number") {
+        num = Math.round(item.num);
+        pitch = item.pitch || midiToPitch(num);
+      }
+      if (num !== null && num >= 0 && num <= 127 && !seenMidi.has(num)) {
+        seenMidi.add(num);
+        normalized.push({
+          num,
+          pitch: pitch || midiToPitch(num),
+          pc: num % 12,
+          noteName: NOTE_NAMES_SHARP[num % 12],
+          octave: Math.floor(num / 12) - 1
+        });
+      }
+    }
+
+    if (normalized.length === 0) return null;
+    normalized.sort((a, b) => a.num - b.num);
+
+    const chord = identifyActiveChord(normalized);
+    const noteCount = normalized.length;
+    const pcCounts = new Map();
+    normalized.forEach(n => pcCounts.set(n.pc, (pcCounts.get(n.pc) || 0) + 1));
+
+    const uniquePitchClassCount = pcCounts.size;
+    const doubledPitchClasses = [];
+    for (const [pc, count] of pcCounts.entries()) {
+      if (count >= 2) doubledPitchClasses.push(NOTE_NAMES_SHARP[pc]);
+    }
+    const hasOctaveDoubling = doubledPitchClasses.length > 0;
+
+    const lowest = normalized[0];
+    const highest = normalized[normalized.length - 1];
+    const semitoneSpan = highest.num - lowest.num;
+    const octaveSpan = Math.floor(semitoneSpan / 12);
+    const remainderSemitones = semitoneSpan % 12;
+    const octavesTouched = [...new Set(normalized.map(n => n.octave))].sort((a, b) => a - b);
+    const spansOctaves = semitoneSpan >= 12;
+    const crossesOctaveBoundary = octavesTouched.length >= 2;
+    const hasBass = lowest.num < 60;
+    const hasTreble = highest.num >= 60;
+    const isTwoHandSplit = hasBass && hasTreble;
+
+    let category = "single";
+    if (noteCount === 1) {
+      category = "single";
+    } else if (uniquePitchClassCount === 1) {
+      category = "octave";
+    } else if (uniquePitchClassCount === 2) {
+      category = "dyad";
+    } else if (chord && chord.type && chord.type !== "Multi-Note Cluster") {
+      category = "chord";
+    } else {
+      category = "cluster";
+    }
+
+    const isChord = (category === "chord");
+    const isPolyphonic = (noteCount >= 2);
+
+    let voicingSpread = "Single Note";
+    if (category === "octave") {
+      voicingSpread = octaveSpan >= 2 ? "Multi-Octave Unison" : "Octave Unison";
+    } else if (noteCount >= 2) {
+      if (semitoneSpan >= 24) voicingSpread = "Wide Multi-Octave";
+      else if (semitoneSpan >= 12) voicingSpread = "Open Voicing";
+      else voicingSpread = "Close Voicing";
+    }
+
+    let spanLabel = "Unison";
+    if (semitoneSpan > 0) {
+      if (semitoneSpan < 12) {
+        spanLabel = `${INTERVAL_NAMES[semitoneSpan] || (semitoneSpan + " st")} (${semitoneSpan} st)`;
+      } else if (remainderSemitones === 0) {
+        spanLabel = octaveSpan === 1 ? "1 Octave (12 st)" : `${octaveSpan} Octaves (${semitoneSpan} st)`;
+      } else {
+        const remShort = (INTERVAL_PEDAGOGY[remainderSemitones] && INTERVAL_PEDAGOGY[remainderSemitones].shortName)
+          ? INTERVAL_PEDAGOGY[remainderSemitones].shortName
+          : `${remainderSemitones}st`;
+        spanLabel = `${octaveSpan} Oct + ${remShort} (${semitoneSpan} st)`;
+      }
+    }
+
+    const moodTheme = classifyChordMoodTheme(category, chord);
+
+    // Deterministic audio/visual FX plan
+    let fxMode = "single";
+    if (category === "octave") {
+      fxMode = "octave";
+    } else if ((isChord || category === "cluster") && spansOctaves) {
+      fxMode = "spread_chord";
+    } else if (isChord || category === "cluster") {
+      fxMode = "chord";
+    } else if (category === "dyad") {
+      fxMode = spansOctaves ? "spread_dyad" : "dyad";
+    }
+
+    const stereoSpread = noteCount <= 1
+      ? 0
+      : Math.min(0.95, Number((0.25 + (semitoneSpan / 36) * 0.7).toFixed(2)));
+    const padGain = (category === "single")
+      ? 0
+      : (isChord ? (spansOctaves ? 0.22 : 0.17) : (category === "octave" ? 0.16 : 0.1));
+    const shimmerOctaveShift = spansOctaves ? 12 : 0;
+    const subBassReinforce = spansOctaves && isTwoHandSplit;
+
+    return {
+      notes: normalized,
+      noteCount,
+      uniquePitchClassCount,
+      chord,
+      category,
+      isChord,
+      isPolyphonic,
+      lowestMidi: lowest.num,
+      highestMidi: highest.num,
+      lowestPitch: lowest.pitch,
+      highestPitch: highest.pitch,
+      semitoneSpan,
+      octaveSpan,
+      remainderSemitones,
+      octavesTouched,
+      spansOctaves,
+      crossesOctaveBoundary,
+      doubledPitchClasses,
+      hasOctaveDoubling,
+      voicingSpread,
+      spanLabel,
+      handSplit: {
+        hasBass,
+        hasTreble,
+        isTwoHandSplit
+      },
+      moodTheme,
+      fxPlan: {
+        mode: fxMode,
+        stereoSpread,
+        padGain,
+        shimmerOctaveShift,
+        subBassReinforce,
+        arpSuggested: isChord || spansOctaves
+      }
+    };
+  }
+
+  /**
+   * Computes the next upward (or downward) inversion of any played array of MIDI notes
+   * for interactive chord exploration.
+   */
+  function invertPlayedVoicing(midiArray, direction = 1) {
+    if (!Array.isArray(midiArray) || midiArray.length < 2) return midiArray ? [...midiArray] : [];
+    const sorted = [...new Set(midiArray.map(n => Math.round(n)).filter(n => !isNaN(n)))].sort((a, b) => a - b);
+    if (sorted.length < 2) return sorted;
+
+    if (direction >= 0) {
+      const low = sorted.shift();
+      let raised = low + 12;
+      while (raised <= sorted[sorted.length - 1] && raised + 12 <= 108) {
+        raised += 12;
+      }
+      if (raised > 108) {
+        // Shift whole voicing down an octave first to stay in piano range
+        return sorted.map(n => Math.max(21, n - 12)).concat(Math.min(108, low)).sort((a, b) => a - b);
+      }
+      sorted.push(raised);
+      return sorted.sort((a, b) => a - b);
+    } else {
+      const high = sorted.pop();
+      let lowered = high - 12;
+      while (lowered >= sorted[0] && lowered - 12 >= 21) {
+        lowered -= 12;
+      }
+      if (lowered < 21) {
+        return sorted.map(n => Math.min(108, n + 12)).concat(Math.max(21, high)).sort((a, b) => a - b);
+      }
+      sorted.unshift(lowered);
+      return sorted.sort((a, b) => a - b);
+    }
+  }
+
   // STANDARD KEYBOARD HARDWARE PRESETS
   const STANDARD_KEYBOARD_PRESETS = [
     { id: "88", name: "88 Keys (Full Grand: A0 – C8)", count: 88, startMidi: 21, endMidi: 108 },
@@ -4422,6 +4722,9 @@
     getNumeralChordInfo,
     optimizeProgressionVoiceLeading,
     identifyActiveChord,
+    CHORD_FX_MOOD_THEMES,
+    analyzePlayedVoicing,
+    invertPlayedVoicing,
     STANDARD_KEYBOARD_PRESETS,
     getSongPitchRange,
     evaluateSongKeyboardCompatibility,
