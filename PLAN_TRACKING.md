@@ -613,6 +613,30 @@
   - [x] **Automated Test Suite (`tests/test_education.js` Test 22 & `tests/test_score_engine.js` Test 43)**:
     - [x] Added Test 22 in `tests/test_education.js` and Test 43 in `tests/test_score_engine.js` — all **65/65 automated tests passing**.
 
+- [x] **Milestone 46: Polyphonic Chord & Cross-Octave Reactive Audio-Visual FX Engine**
+  - [x] **Pure Voicing & Cross-Octave Analyzer (`theory.js`)**:
+    - [x] Added and exported `analyzePlayedVoicing(activeNotesArray)`, `invertPlayedVoicing(midiArray, direction)`, and `CHORD_FX_MOOD_THEMES`.
+    - [x] Distinguishes single notes, octave unisons, dyads, full chords, and clusters; computes semitone/octave span, octaves touched, octave doublings, close vs. open vs. wide multi-octave voicing spread, Bass+Treble two-hand split, mood palette, and deterministic stereo/pad/shimmer `fxPlan`.
+  - [x] **Reactive Audio-Visual FX Engine (`js/chord-fx.js`, `js/state.js`, `js/app.js`)**:
+    - [x] Single notes stay crisp & dry in standard amber, while chords trigger mood-colored keyboard key glows, reactive sustain stage auras, a live Voicing & Octave-Span Inspector card, and selectable Web Audio reactions (`Harmonic Bloom Pad`, `Live Chord Arpeggiator`, `Chorus & Sparkle Swell`, or `Visuals Only`).
+    - [x] Cross-octave spreads (`>= 12` semitones) illuminate a live proportional Cross-Octave Span bridge bar above the keyboard and trigger selectable octave FX (`Wide Stereo + Shimmer` with sub-bass anchor on bass+treble splits, `Octave Echo Cascade`, `Bass + High Shimmer Split`, or `Off`).
+    - [x] Added interactive playground controls (`✨ Arp / Strum`, `⬆️ +1 Oct`, `🔄 Invert`) that work on live held notes or the last played chord, with `localStorage` persistence and clean voice/timer teardown on release or reset.
+  - [x] **Automated Test Suite (`tests/test_education.js` Test 23 & `tests/test_score_engine.js` Test 44)**:
+    - [x] Added Test 23 in `tests/test_education.js` and Test 44 in `tests/test_score_engine.js` (and updated Test 39 module manifest) — all **67/67 automated tests passing**.
+
+- [x] **Milestone 47: Repertoire Scale Practice Engine, Curated Scales Category & Fixed Fits-My-Keyboard / ±1 Octave Shift Filtering**
+  - [x] **Pure Scale Score Generator & ±1 Octave Compatibility Engine (`theory.js`)**:
+    - [x] Added and exported `buildScalePracticeSong(options)` generating fully valid 4/4 Repertoire Song objects across all 12 roots, 8 scale/mode formulas, 1–2 octaves, 3 directions (`asc_desc`, `asc`, `desc`), and 4 hand arrangements (`both_parallel`, `rh_bass`, `rh_only`, `lh_only`) with conservatory fingerings, consonant diatonic dyads, Solfège/degree lyric markers, and guaranteed 49-key range safety.
+    - [x] Upgraded `evaluateSongKeyboardCompatibility()` with `fitsKeyboard` (`fitsExact || fitsSpan`), `fitsSingleOctaveShift`, `fitsStaticOctaveShift`, `singleOctaveShift` (`-1 | 0 | 1 | null`), `singleOctaveDirection` (`"+1 Oct" | "-1 Oct"`), and `octaveShiftSemitones` (`±12`), plus `scaleMeta` recognition in `analyzeSongTheoryDNA()`.
+  - [x] **Curated `Scales` Category in Repertoire (`songs.js`)**:
+    - [x] Added 16 curated scale practice pieces under `category: "Scales"` (all 12 Major scales around the Circle of Fifths + A Natural Minor, A Harmonic Minor, C Major Pentatonic, and C Blues), expanding the validated library from 80 to 96 songs with uniform LF line endings.
+  - [x] **Quick Scale Practice Builder & Fixed Keyboard-Fit UI (`index.html`, `styles.css`, `js/catalog.js`)**:
+    - [x] Added `#repertoireScaleBar` right inside the Song Selection area with Root Key, Scale Type, Octaves, Direction, and Hand Mode selectors, `▶ Practice Scale` button loading generated scales straight onto the main interactive Grand Staff Score, and a synced `✨ Scale Studio →` launcher.
+    - [x] Fixed `🎹 Fits My Keyboard` (`fits_keyboard`) and `Fit Keyboard` / `Filter to Keyboard` toggles (`doesSongFitKeyboard`) to include both exact-fit and shiftable songs, auto-switching away from empty categories on toggle, sorting exact fits before shiftable fits, and surfacing 1-click `↕ ±1 Oct & Load` / `↔ Shift & Load` card actions.
+    - [x] Added a dedicated **`↕ ±1 Octave Shift`** filter pill category (`single_octave_shift`) and `#kbWarningOctaveShiftBtn` action for pieces playable with a single `Oct +` or `Oct -` press.
+  - [x] **Automated Test Suite (`tests/test_education.js` Test 24 & `tests/test_score_engine.js` Test 45)**:
+    - [x] Added Test 24 (validating all 2,304 generated scale combinations, 16 curated Scales, Theory DNA, and ±1 Octave shift math) and Test 45 (UI markup, CSS, catalog logic, and compact keyboard counts) — all **69/69 automated tests passing**.
+
 
 
 

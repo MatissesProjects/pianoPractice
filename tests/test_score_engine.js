@@ -3237,8 +3237,8 @@ const {
   const songDatabase = require("../songs.js");
   const MusicTheory = window.MusicTheory;
 
-  // 38.1 All 80 Repertoire Songs Tagged with Valid Instruments
-  assert.strictEqual(songDatabase.length, 80, "Repertoire must contain 80 songs");
+  // 38.1 All Repertoire Songs Tagged with Valid Instruments
+  assert.strictEqual(songDatabase.length, 96, "Repertoire must contain 96 songs (80 repertoire + 16 curated Scales)");
   const validPresetIds = new Set(Object.keys(MusicTheory.INSTRUMENT_PRESETS));
 
   songDatabase.forEach((song, idx) => {
@@ -3303,6 +3303,7 @@ const {
     "js/audio-engine.js",
     "js/midi-router.js",
     "js/keyboard-sustain.js",
+    "js/chord-fx.js",
     "js/score-renderer.js",
     "js/playback-practice.js",
     "js/catalog.js",
@@ -3499,7 +3500,7 @@ const {
 
   // 42.1 Strict LF Line Endings & Repertoire Size
   assert.strictEqual(songsRaw.includes("\r"), false, "songs.js must use uniform LF line endings with zero CR characters");
-  assert.strictEqual(songDatabase.length, 80, "Repertoire must contain exactly 80 songs");
+  assert.strictEqual(songDatabase.length, 96, "Repertoire must contain exactly 96 songs (80 repertoire + 16 curated Scales)");
 
   // 42.2 Unique IDs & Category Balance
   const ids = new Set();
@@ -3592,6 +3593,156 @@ const {
   assertDomIdIntegrity();
 
   console.log("✔ Test 43: 🎤 Milestone 45 Sheet Music Musical Repairs & Interactive Lyrics Toggle UI/Renderer passed");
+}
+
+// ==========================================
+// TEST 44: 🌌 Milestone 46 Polyphonic Chord & Cross-Octave Reactive Audio-Visual FX Engine
+// ==========================================
+{
+  const sources = loadProjectSources();
+
+  // 44.1 DOM Elements for Chord & Cross-Octave FX Deck, Voicing Card & Octave Span Bar
+  const requiredIds = [
+    'id="sustainStage"',
+    'id="octaveSpanBar"',
+    'id="octaveSpanFill"',
+    'id="chordOctaveFxBar"',
+    'id="toggleChordOctaveFx"',
+    'id="chordFxModeSelect"',
+    'id="octaveFxModeSelect"',
+    'id="chordFxArpBtn"',
+    'id="chordFxOctaveEchoBtn"',
+    'id="chordFxInvertBtn"',
+    'id="chordVoicingCard"',
+    'id="voicingCardBadge"',
+    'id="voicingCardTitle"',
+    'id="voicingCardSubtitle"',
+    'id="voicingCardMetrics"'
+  ];
+  requiredIds.forEach(attr => {
+    assert.ok(sources.html.includes(attr), `index.html must include ${attr}`);
+  });
+
+  // 44.2 CSS Styling for Distinct Chord Keys, Sustain Aura & Octave Span Bridge
+  [
+    ".octave-span-bar",
+    ".chord-fx-bar",
+    ".chord-voicing-card",
+    ".piano-key.white.active-live.chord-fx-major",
+    ".piano-key.white.active-live.chord-fx-minor",
+    ".piano-key.white.active-live.chord-fx-octave",
+    ".piano-key.white.active-live.chord-fx-spread"
+  ].forEach(sel => {
+    assert.ok(sources.css.includes(sel), `styles.css must define ${sel}`);
+  });
+
+  // 44.3 Module Functions & Lifecycle Wiring
+  const chordFxSrc = sources.scripts["js/chord-fx.js"];
+  assert.ok(chordFxSrc, "js/chord-fx.js must be loaded by index.html");
+  [
+    "function initChordOctaveFx(",
+    "function applyChordAndOctaveVisuals(",
+    "function applyChordAndOctaveAudioFx(",
+    "function applyChordAndOctaveReaction(",
+    "function stopChordFxAudio(",
+    "function triggerChordFxArpStrum(",
+    "function triggerChordFxOctaveEcho(",
+    "function triggerChordFxInvert("
+  ].forEach(fn => {
+    assert.ok(chordFxSrc.includes(fn), `js/chord-fx.js must define ${fn}`);
+  });
+
+  assert.ok(sources.scripts["js/state.js"].includes("applyChordAndOctaveReaction("), "js/state.js must invoke applyChordAndOctaveReaction()");
+  assert.ok(sources.scripts["js/state.js"].includes("stopChordFxAudio()"), "js/state.js must clean up chord FX audio on input reset");
+  assert.ok(sources.scripts["js/app.js"].includes("initChordOctaveFx()"), "js/app.js must initialize initChordOctaveFx()");
+
+  // 44.4 Syntax & DOM Integrity Validation
+  assertValidProjectScripts("Test 44");
+  assertDomIdIntegrity();
+
+  console.log("✔ Test 44: 🌌 Milestone 46 Polyphonic Chord & Cross-Octave Reactive Audio-Visual FX Engine passed");
+}
+
+// ==========================================
+// TEST 45: 🎹 Milestone 47 Repertoire Scale Practice Builder, Curated Scales & Fixed Fits-My-Keyboard / ±1 Octave Category
+// ==========================================
+{
+  const sources = loadProjectSources();
+  const catalogSrc = sources.scripts["js/catalog.js"];
+  assert.ok(catalogSrc, "js/catalog.js must exist");
+
+  // 45.1 Quick Scale Practice Builder & ±1 Oct Warning DOM Elements
+  [
+    'id="repertoireScaleBar"',
+    'id="repScaleRootSelect"',
+    'id="repScaleTypeSelect"',
+    'id="repScaleOctavesSelect"',
+    'id="repScaleDirectionSelect"',
+    'id="repScaleHandsSelect"',
+    'id="repLoadScaleBtn"',
+    'id="repOpenScaleStudioBtn"',
+    'id="kbWarningOctaveShiftBtn"'
+  ].forEach(attr => {
+    assert.ok(sources.html.includes(attr), `index.html must include ${attr}`);
+  });
+
+  // 45.2 CSS Selectors for Scale Builder & ±1 Octave Shift Cards/Pills
+  [
+    ".rep-scale-practice-bar",
+    ".rep-scale-load-btn",
+    ".compat-tag.compat-oct-shift",
+    ".card-action-shift-load",
+    ".catalog-filter.filter-octave-shift"
+  ].forEach(sel => {
+    assert.ok(sources.css.includes(sel), `styles.css must define ${sel}`);
+  });
+
+  // 45.3 Fixed Fits-My-Keyboard, ±1 Octave Shift Category & Scale Builder Wiring in js/catalog.js
+  [
+    "function doesSongFitKeyboard(",
+    "single_octave_shift",
+    "±1 Octave Shift",
+    'data-action="shiftload"',
+    "function syncScaleBuilderFromSong(",
+    "function loadCustomRepertoireScale(",
+    "function openScaleStudioFromRepertoire(",
+    "function initRepertoireScaleBuilder("
+  ].forEach(token => {
+    assert.ok(catalogSrc.includes(token), `js/catalog.js must include ${token}`);
+  });
+
+  // 45.4 Verify Fits-My-Keyboard & ±1 Octave Counts on Compact Keyboards (25k & 37k)
+  const kb25 = { startMidi: 48, keyCount: 25 };
+  const kb37 = { startMidi: 36, keyCount: 37 };
+  const rhLh = { rh: true, lh: true, dyads: false };
+
+  const fits25Count = songDatabase.filter(s => {
+    const c = MusicTheory.evaluateSongKeyboardCompatibility(s, kb25, rhLh);
+    return c.fitsExact || c.fitsSpan;
+  }).length;
+  const singleOct25Count = songDatabase.filter(s => {
+    const c = MusicTheory.evaluateSongKeyboardCompatibility(s, kb25, rhLh);
+    return c.fitsSingleOctaveShift;
+  }).length;
+  const fits37Count = songDatabase.filter(s => {
+    const c = MusicTheory.evaluateSongKeyboardCompatibility(s, kb37, rhLh);
+    return c.fitsExact || c.fitsSpan;
+  }).length;
+  const singleOct37Count = songDatabase.filter(s => {
+    const c = MusicTheory.evaluateSongKeyboardCompatibility(s, kb37, rhLh);
+    return c.fitsSingleOctaveShift;
+  }).length;
+
+  assert.ok(fits25Count >= 18, `25-key Fits My Keyboard (exact + shiftable) must surface >= 18 pieces (got ${fits25Count})`);
+  assert.ok(singleOct25Count >= 50, `25-key ±1 Octave Shift category must surface >= 50 pieces (got ${singleOct25Count})`);
+  assert.ok(fits37Count >= 80, `37-key Fits My Keyboard (exact + shiftable) must surface >= 80 pieces (got ${fits37Count})`);
+  assert.ok(singleOct37Count >= 20, `37-key ±1 Octave Shift category must surface >= 20 pieces (got ${singleOct37Count})`);
+
+  // 45.5 Syntax & DOM Integrity Validation
+  assertValidProjectScripts("Test 45");
+  assertDomIdIntegrity();
+
+  console.log("✔ Test 45: 🎹 Milestone 47 Repertoire Scale Practice Builder, Curated Scales & Fixed Fits-My-Keyboard / ±1 Octave Category passed");
 }
 
 console.log("=== ALL SCORE ENGINE & BASS CLEF ALIGNMENT TESTS PASSED! ===");

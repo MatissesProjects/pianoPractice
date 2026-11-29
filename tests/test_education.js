@@ -295,7 +295,7 @@ console.log("=== Running Piano Education Suite Tests ===");
   // 14.1 UMD Song Database Export Verification
   const songsFromUmd = require("../songs.js");
   assert.ok(Array.isArray(songsFromUmd), "songs.js must export an Array via UMD module.exports");
-  assert.strictEqual(songsFromUmd.length, 80, "songs.js must contain 80 songs");
+  assert.strictEqual(songsFromUmd.length, 96, "songs.js must contain 96 songs (80 repertoire + 16 curated Scales)");
 
   // 14.2 Score Engine Exports on MusicTheory
   assert.strictEqual(typeof MusicTheory.parseToken, "function", "parseToken must be exported on MusicTheory");
@@ -822,7 +822,7 @@ console.log("=== Running Piano Education Suite Tests ===");
 {
   const songDatabase = require("../songs.js");
   assert.strictEqual(typeof MusicTheory.validateSongEncoding, "function", "validateSongEncoding must be exported on MusicTheory");
-  assert.strictEqual(songDatabase.length, 80, "Repertoire must contain 80 songs");
+  assert.strictEqual(songDatabase.length, 96, "Repertoire must contain 96 songs (80 repertoire + 16 curated Scales)");
 
   // 21.1 Validate every song in songs.js with strict musical & encoding checks
   songDatabase.forEach((song, idx) => {
@@ -957,7 +957,150 @@ console.log("=== Running Piano Education Suite Tests ===");
   console.log("✔ Test 22: 🎤 Milestone 45 Synchronized Lyrics Engine, Validator & 80-Song Coverage passed");
 }
 
-console.log("=== ALL 22 EDUCATION SUITE TESTS PASSED SUCCESSFULLY! ===");
+// ==========================================
+// TEST 23: 🌌 Milestone 46 Polyphonic Chord & Cross-Octave Voicing Analyzer & Inversion Engine
+// ==========================================
+{
+  assert.strictEqual(typeof MusicTheory.analyzePlayedVoicing, "function", "analyzePlayedVoicing must be exported");
+  assert.strictEqual(typeof MusicTheory.invertPlayedVoicing, "function", "invertPlayedVoicing must be exported");
+  assert.ok(MusicTheory.CHORD_FX_MOOD_THEMES && MusicTheory.CHORD_FX_MOOD_THEMES.major, "CHORD_FX_MOOD_THEMES must be exported");
+
+  // 23.1 Single note vs. Close Chord vs. Open Cross-Octave Chord
+  const single = MusicTheory.analyzePlayedVoicing(["C4"]);
+  assert.strictEqual(single.category, "single");
+  assert.strictEqual(single.isChord, false);
+  assert.strictEqual(single.isPolyphonic, false);
+  assert.strictEqual(single.spansOctaves, false);
+  assert.strictEqual(single.fxPlan.mode, "single");
+  assert.strictEqual(single.fxPlan.padGain, 0);
+
+  const closeMajor = MusicTheory.analyzePlayedVoicing(["C4", "E4", "G4"]);
+  assert.strictEqual(closeMajor.category, "chord");
+  assert.strictEqual(closeMajor.isChord, true);
+  assert.strictEqual(closeMajor.spansOctaves, false);
+  assert.strictEqual(closeMajor.voicingSpread, "Close Voicing");
+  assert.strictEqual(closeMajor.moodTheme.id, "major");
+  assert.strictEqual(closeMajor.fxPlan.mode, "chord");
+  assert.ok(closeMajor.fxPlan.padGain > 0, "Chord must produce non-zero padGain vs. single note");
+
+  // 23.2 Cross-Octave Open Voicing & Two-Hand Bass+Treble Split
+  const openMajor = MusicTheory.analyzePlayedVoicing(["C3", "G3", "E4", "C5"]);
+  assert.strictEqual(openMajor.category, "chord");
+  assert.strictEqual(openMajor.isChord, true);
+  assert.strictEqual(openMajor.spansOctaves, true);
+  assert.strictEqual(openMajor.octaveSpan, 2);
+  assert.strictEqual(openMajor.semitoneSpan, 24);
+  assert.strictEqual(openMajor.voicingSpread, "Wide Multi-Octave");
+  assert.strictEqual(openMajor.hasOctaveDoubling, true);
+  assert.deepStrictEqual(openMajor.doubledPitchClasses, ["C"]);
+  assert.strictEqual(openMajor.handSplit.isTwoHandSplit, true);
+  assert.strictEqual(openMajor.fxPlan.mode, "spread_chord");
+  assert.strictEqual(openMajor.fxPlan.shimmerOctaveShift, 12);
+  assert.strictEqual(openMajor.fxPlan.subBassReinforce, true);
+  assert.ok(openMajor.fxPlan.stereoSpread > closeMajor.fxPlan.stereoSpread, "Wider octave spread must widen stereo field");
+
+  // 23.3 Octave Unison & Multi-Octave Unison
+  const oct2 = MusicTheory.analyzePlayedVoicing(["C3", "C4", "C5"]);
+  assert.strictEqual(oct2.category, "octave");
+  assert.strictEqual(oct2.spansOctaves, true);
+  assert.strictEqual(oct2.octaveSpan, 2);
+  assert.strictEqual(oct2.voicingSpread, "Multi-Octave Unison");
+  assert.strictEqual(oct2.moodTheme.id, "octave");
+  assert.strictEqual(oct2.fxPlan.mode, "octave");
+
+  // 23.4 Minor & Dominant Mood Classification
+  const min7 = MusicTheory.analyzePlayedVoicing(["A3", "C4", "E4", "G4"]);
+  assert.strictEqual(min7.moodTheme.id, "minor");
+  const dom7 = MusicTheory.analyzePlayedVoicing(["G3", "B3", "D4", "F4"]);
+  assert.strictEqual(dom7.moodTheme.id, "dominant");
+
+  // 23.5 Interactive Chord Inversion Utility
+  const inv1 = MusicTheory.invertPlayedVoicing([60, 64, 67], 1); // C4 E4 G4 -> E4 G4 C5
+  assert.deepStrictEqual(inv1, [64, 67, 72], "1st upward inversion raises C4 to C5");
+  const inv2 = MusicTheory.invertPlayedVoicing(inv1, 1); // E4 G4 C5 -> G4 C5 E5
+  assert.deepStrictEqual(inv2, [67, 72, 76], "2nd upward inversion raises E4 to E5");
+
+  console.log("✔ Test 23: 🌌 Milestone 46 Polyphonic Chord & Cross-Octave Voicing Analyzer & Inversion Engine passed");
+}
+
+// ==========================================
+// TEST 24: 🎹 Milestone 47 Repertoire Scale Practice Engine & ±1 Octave Keyboard-Fit Evaluator
+// ==========================================
+{
+  const songDatabase = require("../songs.js");
+  assert.strictEqual(typeof MusicTheory.buildScalePracticeSong, "function", "buildScalePracticeSong must be exported");
+
+  // 24.1 Generate & validate ALL 12 roots × 8 scale types × 2 octaves × 3 directions × 4 hand modes
+  const roots = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+  const scaleTypes = Object.keys(MusicTheory.SCALE_FORMULAS);
+  const dirs = ["asc_desc", "asc", "desc"];
+  const hands = ["both_parallel", "rh_bass", "rh_only", "lh_only"];
+  let generatedCount = 0;
+
+  for (const root of roots) {
+    for (const scaleType of scaleTypes) {
+      for (const octaves of [1, 2]) {
+        for (const direction of dirs) {
+          for (const handMode of hands) {
+            const song = MusicTheory.buildScalePracticeSong({ root, scaleType, octaves, direction, handMode });
+            const val = MusicTheory.validateSongEncoding(song);
+            assert.strictEqual(val.valid, true, `Generated scale ${song.id} failed validation: ${val.errors.join("; ")}`);
+            const compat49 = MusicTheory.evaluateSongKeyboardCompatibility(song, { startMidi: 36, keyCount: 49 });
+            assert.strictEqual(compat49.fitsExact, true, `Generated scale ${song.id} must fit 49-key range (C2–C6)`);
+            generatedCount++;
+          }
+        }
+      }
+    }
+  }
+  assert.strictEqual(generatedCount, 12 * 8 * 2 * 3 * 4, "Must validate all 2,304 scale combinations");
+
+  // 24.2 Verify curated 'Scales' category in songs.js & DNA recognition
+  const curatedScales = songDatabase.filter(s => s.category === "Scales");
+  assert.strictEqual(curatedScales.length, 16, "songs.js must include 16 curated Scales pieces");
+  const cMajScale = curatedScales.find(s => s.id === "scale-c-major");
+  assert.ok(cMajScale, "C Major Scale must exist in Scales category");
+  const cMajDna = MusicTheory.analyzeSongTheoryDNA(cMajScale);
+  assert.strictEqual(cMajDna.keySignature, "C Major (Ionian)", "Scale Theory DNA must surface exact scale name");
+  const cMaj25 = MusicTheory.evaluateSongKeyboardCompatibility(cMajScale, { startMidi: 48, keyCount: 25 }, { rh: true, lh: true, dyads: false });
+  assert.strictEqual(cMaj25.fitsExact, true, "1-Octave C Major Scale (C3–C5) must fit exact on 25-key keyboard");
+
+  // 24.3 Enhanced Keyboard Compatibility: Shiftable & Single ±1 Octave Press Classification
+  const leanOnMe = songDatabase.find(s => s.id === "lean-on-me");
+  const ode = songDatabase.find(s => s.id === "ode-to-joy");
+
+  // 37 keys (C2–C5): Ode to Joy fits exact (singleOctaveShift = 0, fitsSingleOctaveShift = false)
+  const ode37 = MusicTheory.evaluateSongKeyboardCompatibility(ode, { startMidi: 36, keyCount: 37 }, { rh: true, lh: true, dyads: false });
+  assert.strictEqual(ode37.fitsKeyboard, true);
+  assert.strictEqual(ode37.fitsSingleOctaveShift, false);
+  assert.strictEqual(ode37.singleOctaveShift, 0);
+
+  // 37 keys (C2–C5) RH only: Lean on Me (C4–F5) fits cleanly with static +1 Oct press (C3–C6)
+  const lean37Rh = MusicTheory.evaluateSongKeyboardCompatibility(leanOnMe, { startMidi: 36, keyCount: 37 }, { rh: true, lh: false, dyads: false });
+  assert.strictEqual(lean37Rh.fitsKeyboard, true, "Shiftable Lean on Me RH must satisfy fitsKeyboard");
+  assert.strictEqual(lean37Rh.fitsSingleOctaveShift, true, "Lean on Me RH must qualify for single ±1 Octave press");
+  assert.strictEqual(lean37Rh.fitsStaticOctaveShift, true, "Pressing +1 Oct once fits entire Lean on Me RH");
+  assert.strictEqual(lean37Rh.singleOctaveShift, 1);
+  assert.strictEqual(lean37Rh.singleOctaveDirection, "+1 Oct");
+  assert.strictEqual(lean37Rh.octaveShiftSemitones, 12);
+
+  // 37 keys (C2–C5) RH+LH: Lean on Me (F2–F5) fits span (fitsKeyboard = true) and is reachable within +1 Oct
+  const lean37Both = MusicTheory.evaluateSongKeyboardCompatibility(leanOnMe, { startMidi: 36, keyCount: 37 }, { rh: true, lh: true, dyads: false });
+  assert.strictEqual(lean37Both.fitsKeyboard, true, "Lean on Me (37-key span) fits 37k keyboard when shifted");
+  assert.strictEqual(lean37Both.fitsSingleOctaveShift, true, "Lean on Me upper notes F5 are within +1 Oct of C5");
+  assert.strictEqual(lean37Both.singleOctaveDirection, "+1 Oct");
+
+  // Shifted high 37 keys (C3–C6): Ode to Joy (G2–G4) needs -1 Oct press
+  const ode37High = MusicTheory.evaluateSongKeyboardCompatibility(ode, { startMidi: 48, keyCount: 37 }, { rh: true, lh: true, dyads: false });
+  assert.strictEqual(ode37High.fitsStaticOctaveShift, true, "Ode to Joy on C3–C6 fits completely with single -1 Oct press");
+  assert.strictEqual(ode37High.singleOctaveShift, -1);
+  assert.strictEqual(ode37High.singleOctaveDirection, "-1 Oct");
+  assert.strictEqual(ode37High.octaveShiftSemitones, -12);
+
+  console.log("✔ Test 24: 🎹 Milestone 47 Repertoire Scale Practice Engine & ±1 Octave Keyboard-Fit Evaluator passed");
+}
+
+console.log("=== ALL 24 EDUCATION SUITE TESTS PASSED SUCCESSFULLY! ===");
 
 
 
