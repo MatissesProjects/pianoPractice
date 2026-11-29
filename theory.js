@@ -4950,6 +4950,203 @@
     };
   }
 
+  // ==========================================
+  // PIANO ARCADE — MUSICAL NOTE PROXIMITY & TARGET ENGINE (Milestone 48)
+  // ==========================================
+  const ARCADE_NOTE_POOLS = {
+    c_5finger: {
+      id: "c_5finger",
+      name: "C 5-Finger (C4 – G4)",
+      pitches: ["C4", "D4", "E4", "F4", "G4"]
+    },
+    c_major: {
+      id: "c_major",
+      name: "C Major Octave (C4 – C5)",
+      pitches: ["C4", "D4", "E4", "F4", "G4", "A4", "B4", "C5"]
+    },
+    two_octaves: {
+      id: "two_octaves",
+      name: "Grand Range (C3 – C5)",
+      pitches: ["C3", "D3", "E3", "F3", "G3", "A3", "B3", "C4", "D4", "E4", "F4", "G4", "A4", "B4", "C5"]
+    },
+    accidentals: {
+      id: "accidentals",
+      name: "Chromatic & Accidentals (C4 – C5)",
+      pitches: ["C4", "C#4", "D4", "Eb4", "E4", "F4", "F#4", "G4", "Ab4", "A4", "Bb4", "B4", "C5"]
+    },
+    keyboard_auto: {
+      id: "keyboard_auto",
+      name: "Auto-Fit Active Keyboard",
+      pitches: []
+    }
+  };
+
+  function evaluateNoteProximity(playedPitchOrMidi, targetPitchOrMidi, options = {}) {
+    const playedMidi = (typeof playedPitchOrMidi === "number")
+      ? Math.round(playedPitchOrMidi)
+      : pitchToMidi(String(playedPitchOrMidi || ""));
+    const targetMidi = (typeof targetPitchOrMidi === "number")
+      ? Math.round(targetPitchOrMidi)
+      : pitchToMidi(String(targetPitchOrMidi || ""));
+
+    if (playedMidi === null || isNaN(playedMidi) || targetMidi === null || isNaN(targetMidi)) {
+      return {
+        playedMidi: null,
+        targetMidi: null,
+        playedPitch: "",
+        targetPitch: "",
+        semitoneDelta: 0,
+        absDistance: 99,
+        isOctaveMatch: false,
+        quality: 0,
+        accuracyPct: 0,
+        grade: "MISS",
+        color: "#f43f5e",
+        direction: "miss",
+        feedback: "Invalid note input"
+      };
+    }
+
+    const playedPitch = (typeof playedPitchOrMidi === "string" && playedPitchOrMidi.trim())
+      ? playedPitchOrMidi.trim()
+      : midiToPitch(playedMidi);
+    const targetPitch = (typeof targetPitchOrMidi === "string" && targetPitchOrMidi.trim())
+      ? targetPitchOrMidi.trim()
+      : midiToPitch(targetMidi);
+
+    const semitoneDelta = playedMidi - targetMidi;
+    const absDistance = Math.abs(semitoneDelta);
+    const allowOctaveBonus = options.allowOctaveBonus !== false;
+    const isOctaveMatch = allowOctaveBonus && absDistance > 0 && (absDistance % 12 === 0);
+
+    let quality = 0;
+    let grade = "MISS";
+    let color = "#f43f5e";
+
+    if (absDistance === 0) {
+      quality = 1.0;
+      grade = "PERFECT";
+      color = "#10b981";
+    } else if (absDistance === 1) {
+      quality = 0.80;
+      grade = "GREAT";
+      color = "#38bdf8";
+    } else if (isOctaveMatch) {
+      quality = 0.72;
+      grade = "OCTAVE";
+      color = "#a78bfa";
+    } else if (absDistance === 2) {
+      quality = 0.60;
+      grade = "GOOD";
+      color = "#fbbf24";
+    } else if (absDistance <= 4) {
+      quality = 0.35;
+      grade = "FAIR";
+      color = "#fb923c";
+    } else if (absDistance <= 6) {
+      quality = 0.15;
+      grade = "WEAK";
+      color = "#f97316";
+    } else {
+      quality = 0.0;
+      grade = "MISS";
+      color = "#f43f5e";
+    }
+
+    const direction = semitoneDelta === 0 ? "exact" : (semitoneDelta < 0 ? "low" : "high");
+    const dirHint = semitoneDelta < 0
+      ? `${absDistance} st too low ↑`
+      : (semitoneDelta > 0 ? `${absDistance} st too high ↓` : "bullseye");
+
+    let feedback = "";
+    if (grade === "PERFECT") {
+      feedback = `🎯 PERFECT! Exact ${targetPitch}`;
+    } else if (grade === "OCTAVE") {
+      feedback = `🎵 OCTAVE MATCH! Right note (${targetPitch.replace(/[0-9]/g, "")}), ${semitoneDelta < 0 ? "1+ oct lower" : "1+ oct higher"}`;
+    } else if (grade === "GREAT") {
+      feedback = `✨ GREAT! ${dirHint} (target ${targetPitch})`;
+    } else if (grade === "GOOD") {
+      feedback = `👍 GOOD! ${dirHint} (target ${targetPitch})`;
+    } else if (grade === "FAIR") {
+      feedback = `🤏 FAIR — ${dirHint} (target ${targetPitch})`;
+    } else if (grade === "WEAK") {
+      feedback = `💨 WEAK — ${dirHint} (target ${targetPitch})`;
+    } else {
+      feedback = `❌ MISS — ${dirHint} (target ${targetPitch})`;
+    }
+
+    return {
+      playedMidi,
+      targetMidi,
+      playedPitch,
+      targetPitch,
+      semitoneDelta,
+      absDistance,
+      isOctaveMatch,
+      quality,
+      accuracyPct: Math.round(quality * 100),
+      grade,
+      color,
+      direction,
+      feedback
+    };
+  }
+
+  function pickArcadeTargetNote(poolId = "c_major", keyboardConfig = null, excludeMidi = null) {
+    const startMidi = (keyboardConfig && typeof keyboardConfig.startMidi === "number") ? keyboardConfig.startMidi : 36;
+    const keyCount = (keyboardConfig && typeof keyboardConfig.keyCount === "number") ? keyboardConfig.keyCount : 37;
+    const endMidi = startMidi + keyCount - 1;
+
+    const poolDef = ARCADE_NOTE_POOLS[poolId] || ARCADE_NOTE_POOLS.c_major;
+    let candidates = [];
+
+    if (poolId === "keyboard_auto" || !poolDef.pitches || poolDef.pitches.length === 0) {
+      const low = Math.max(startMidi, 48);
+      const high = Math.min(endMidi, 79);
+      const minM = low <= high ? low : startMidi;
+      const maxM = low <= high ? high : endMidi;
+      for (let m = minM; m <= maxM; m++) {
+        if (![1, 3, 6, 8, 10].includes(m % 12)) {
+          candidates.push(midiToPitch(m));
+        }
+      }
+    } else {
+      candidates = poolDef.pitches.filter(p => {
+        const m = pitchToMidi(p);
+        return m !== null && m >= startMidi && m <= endMidi;
+      });
+    }
+
+    // Fallback: if keyboard is shifted outside the preset pool, pick white keys inside active keyboard
+    if (candidates.length === 0) {
+      for (let m = startMidi; m <= endMidi; m++) {
+        if (![1, 3, 6, 8, 10].includes(m % 12)) {
+          candidates.push(midiToPitch(m));
+        }
+      }
+    }
+    if (candidates.length === 0) {
+      candidates = ["C4", "D4", "E4", "F4", "G4"];
+    }
+
+    let filtered = candidates;
+    if (typeof excludeMidi === "number" && candidates.length > 1) {
+      const withoutPrev = candidates.filter(p => pitchToMidi(p) !== excludeMidi);
+      if (withoutPrev.length > 0) filtered = withoutPrev;
+    }
+
+    const chosenPitch = filtered[Math.floor(Math.random() * filtered.length)];
+    const midi = pitchToMidi(chosenPitch);
+    return {
+      midi,
+      pitch: chosenPitch,
+      noteLetter: chosenPitch.replace(/[0-9]/g, ""),
+      freq: midiToFreq(midi),
+      clef: midi >= 60 ? "treble" : "bass",
+      diatonicStep: getDiatonicStep(chosenPitch)
+    };
+  }
+
   return {
     NOTE_NAMES_SHARP,
     NOTE_NAMES_FLAT,
@@ -5049,7 +5246,10 @@
     evaluateNoteHoldDuration,
     evaluateRepeatedNoteAttackGate,
     evaluateTempoFlowHit,
-    validateSongEncoding
+    validateSongEncoding,
+    ARCADE_NOTE_POOLS,
+    evaluateNoteProximity,
+    pickArcadeTargetNote
   };
 });
 

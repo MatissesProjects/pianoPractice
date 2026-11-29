@@ -93,6 +93,10 @@
         <span class="mode-icon">📚</span>
         <span class="mode-name">Theory & Circle of 5ths</span>
       </button>
+      <button class="mode-nav-btn" data-mode="arcade">
+        <span class="mode-icon">🕹️</span>
+        <span class="mode-name">Piano Arcade</span>
+      </button>
     </nav>
 
     <!-- Live MIDI Bar (Persistent across all 6 educational modes) -->
@@ -1193,7 +1197,123 @@
       </div>
     </div>
 
-    <!-- SHARED PERSISTENT BOTTOM DOCK (Across all 6 educational modes) -->
+    <!-- 7. PIANO PRACTICE ARCADE PANEL (Extensible Musical Games) -->
+    <div id="panelArcade" class="edu-view-panel">
+      <div class="arcade-studio-box">
+        <div class="arcade-header-row">
+          <div>
+            <h2 class="arcade-heading">🕹️ Piano Practice Arcade</h2>
+            <p class="arcade-subheading">Play classic games using your piano or MIDI keyboard — the closer your note is to the target pitch, the stronger your move!</p>
+          </div>
+          <div class="arcade-toolbar">
+            <select id="arcadePoolSelect" class="arcade-select" aria-label="Select Arcade Note Pool" title="Target Note Range Pool">
+              <option value="c_5finger">🎹 C 5-Finger (C4 – G4)</option>
+              <option value="c_major" selected>🎼 C Major Octave (C4 – C5)</option>
+              <option value="two_octaves">🎹 Grand Range (C3 – C5)</option>
+              <option value="accidentals">♯ Chromatic & Accidentals</option>
+              <option value="keyboard_auto">⚡ Auto-Fit Active Keyboard</option>
+            </select>
+            <select id="arcadePromptModeSelect" class="arcade-select" aria-label="Select Arcade Prompt Mode" title="How target notes are presented">
+              <option value="staff_name" selected>🎼 Staff + Note Name</option>
+              <option value="staff_only">👁️ Staff Sight-Reading</option>
+              <option value="ear_only">👂 Ear Match Only</option>
+            </select>
+            <select id="arcadeDifficultySelect" class="arcade-select" aria-label="Select Arcade Difficulty" title="Game Speed & AI Strength">
+              <option value="easy">🐢 Easy</option>
+              <option value="normal" selected>🎮 Normal</option>
+              <option value="hard">🔥 Pro</option>
+            </select>
+            <label class="layer-toggle arcade-hint-toggle" title="Highlight the target key on the piano keyboard dock">
+              <input type="checkbox" id="arcadeKeyHintToggle">
+              <span>💡 Key Hint</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Extensible Game Plugin Picker Grid (auto-populated from PianoArcade registry) -->
+        <div class="arcade-game-grid" id="arcadeGameGrid"></div>
+
+        <!-- Active Game Stage + Shared Musical Target & Proximity Coach -->
+        <div class="arcade-play-layout">
+          <div class="arcade-stage-column">
+            <div class="arcade-stage-topbar">
+              <div class="arcade-stage-title-wrap">
+                <span id="arcadeActiveGameTitle" class="arcade-active-title">🔴 Connect 4</span>
+                <span id="arcadeStatusBanner" class="arcade-status-banner">Press "Start Game" and play the target notes!</span>
+              </div>
+              <div class="arcade-stage-actions">
+                <button type="button" id="arcadeStartBtn" class="play-btn arcade-start-btn">▶ Start Game</button>
+                <button type="button" id="arcadeStopBtn" class="range-shift-btn">■ Stop</button>
+              </div>
+            </div>
+
+            <div class="arcade-stage-wrap">
+              <div id="arcadeGameStage" class="arcade-game-stage"></div>
+              <div id="arcadeResultOverlay" class="arcade-result-overlay" style="display:none;">
+                <div class="arcade-result-card">
+                  <h3 id="arcadeResultTitle" class="arcade-result-title">🏆 Victory!</h3>
+                  <p id="arcadeResultBody" class="arcade-result-body"></p>
+                  <button type="button" id="arcadeResultReplayBtn" class="play-btn">🔄 Play Again</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="arcade-coach-column">
+            <div class="arcade-target-card">
+              <div class="arcade-target-header">
+                <span id="arcadeTargetPrompt" class="arcade-target-prompt">Hit the target note!</span>
+                <button type="button" id="arcadeHearNoteBtn" class="range-shift-btn arcade-hear-btn" title="Hear the current target note">🔊 Hear</button>
+              </div>
+              <div class="arcade-staff-box">
+                <svg id="arcadeTargetStaffSvg" width="260" height="136" viewBox="0 0 260 136" style="display:block; margin:0 auto; max-width:100%; height:auto;"></svg>
+              </div>
+              <div class="arcade-pitch-row">
+                <span>Target Pitch:</span>
+                <span id="arcadeTargetPitchBadge" class="arcade-pitch-badge">--</span>
+              </div>
+            </div>
+
+            <div class="arcade-proximity-card">
+              <div class="arcade-prox-head">
+                <span>🎯 Note Proximity</span>
+                <span id="arcadeProximityGrade" class="arcade-prox-grade">READY</span>
+              </div>
+              <div class="arcade-prox-track">
+                <div id="arcadeProximityFill" class="arcade-prox-fill" style="width:0%;"></div>
+              </div>
+              <div id="arcadeProximityFeedback" class="arcade-prox-feedback">Hit any piano or MIDI key — closer notes play stronger moves!</div>
+            </div>
+
+            <div class="arcade-stats-grid">
+              <div class="arcade-stat-box">
+                <span class="arcade-stat-label">Score</span>
+                <span id="arcadeScoreVal" class="arcade-stat-val">0</span>
+              </div>
+              <div class="arcade-stat-box">
+                <span class="arcade-stat-label">Best</span>
+                <span id="arcadeHighScoreVal" class="arcade-stat-val">0</span>
+              </div>
+              <div class="arcade-stat-box">
+                <span class="arcade-stat-label">Accuracy</span>
+                <span id="arcadeAccuracyVal" class="arcade-stat-val">100%</span>
+              </div>
+              <div class="arcade-stat-box">
+                <span class="arcade-stat-label">Streak</span>
+                <span id="arcadeStreakVal" class="arcade-stat-val">0</span>
+              </div>
+            </div>
+
+            <div class="arcade-howto-card">
+              <div class="arcade-howto-label">How Proximity Powers This Game</div>
+              <p id="arcadeHowToPlayText" class="arcade-howto-text"></p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SHARED PERSISTENT BOTTOM DOCK (Across all educational modes) -->
     <div class="shared-piano-dock" id="sharedPianoDock">
       <!-- SHIFTABLE PIANO KEYBOARD SECTION (C2 - C5 BY DEFAULT) -->
       <div class="piano-section">
@@ -1532,6 +1652,11 @@
   <script src="js/playback-practice.js"></script>
   <script src="js/catalog.js"></script>
   <script src="js/edu-modes.js"></script>
+  <script src="js/games/arcade-engine.js"></script>
+  <script src="js/games/connect4.js"></script>
+  <script src="js/games/pong.js"></script>
+  <script src="js/games/tetris.js"></script>
+  <script src="js/games/snake.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

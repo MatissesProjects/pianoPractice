@@ -25,6 +25,10 @@ function handleEducationalNoteInput(pitchName) {
     }
   } else if (activeEducationalMode === "rhythm") {
     registerRhythmTap();
+  } else if (activeEducationalMode === "arcade") {
+    if (window.PianoArcade && typeof window.PianoArcade.handleNoteInput === "function") {
+      window.PianoArcade.handleNoteInput(pitchName);
+    }
   } else {
     if (typeof highlightPlaybackKey === "function") highlightPlaybackKey(pitchName, "rh", 250);
   }
@@ -39,7 +43,8 @@ function initModeNavigation() {
     "ear-training": document.getElementById("panelEarTraining"),
     "scales": document.getElementById("panelScales"),
     "rhythm": document.getElementById("panelRhythm"),
-    "theory": document.getElementById("panelTheory")
+    "theory": document.getElementById("panelTheory"),
+    "arcade": document.getElementById("panelArcade")
   };
 
   navButtons.forEach(btn => {
@@ -62,6 +67,11 @@ function initModeNavigation() {
       }
       if (activeEducationalMode === "theory") {
         if (typeof isBootcampTaskActive !== "undefined" && isBootcampTaskActive) toggleBootcampTask();
+      }
+      if (activeEducationalMode === "arcade") {
+        if (window.PianoArcade && typeof window.PianoArcade.stopActiveGame === "function") {
+          window.PianoArcade.stopActiveGame();
+        }
       }
 
       activeEducationalMode = targetMode;

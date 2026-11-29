@@ -29,3 +29,6 @@ initRhythmModule();
 initBeginnerBootcamp();
 initInteractiveTheoryCards();
 renderCircleOfFifthsSvg();
+if (window.PianoArcade && typeof window.PianoArcade.init === "function") {
+  window.PianoArcade.init();
+}
