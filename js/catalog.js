@@ -14,6 +14,10 @@ function getActiveHandOptions() {
   return { rh: rhOn, lh: lhOn, dyads: dyadOn };
 }
 
+function doesSongFitKeyboard(compat) {
+  return Boolean(compat && (compat.fitsExact || compat.fitsSpan));
+}
+
 function getSongKeyboardCompatibility(song) {
   const config = { startMidi: currentStartMidi, keyCount: currentKeyCount };
   const handOpts = getActiveHandOptions();
@@ -23,7 +27,21 @@ function getSongKeyboardCompatibility(song) {
   if (window.MusicTheory && window.MusicTheory.evaluateSongKeyboardCompatibility) {
     return window.MusicTheory.evaluateSongKeyboardCompatibility(song, config, handOpts);
   }
-  return { fitsExact: true, fitsSpan: true, status: "fits", statusMessage: "Fits", range: { minPitch: "C4", maxPitch: "C4", span: 1 }, recommendedPreset: "37", recommendedPresetName: "37 Keys" };
+  return {
+    fitsExact: true,
+    fitsSpan: true,
+    fitsKeyboard: true,
+    fitsSingleOctaveShift: false,
+    fitsStaticOctaveShift: false,
+    singleOctaveShift: 0,
+    singleOctaveDirection: null,
+    octaveShiftSemitones: 0,
+    status: "fits",
+    statusMessage: "Fits",
+    range: { minPitch: "C4", maxPitch: "C4", span: 1 },
+    recommendedPreset: "37",
+    recommendedPresetName: "37 Keys"
+  };
 }
 
 function autoFitKeyboardToSong(song) {
@@ -47,11 +65,24 @@ function autoFitKeyboardToSong(song) {
   }
 }
 
-function shiftKeyboardToFitSong(song) {
+function shiftKeyboardToFitSong(song, preferOctaveShift = false) {
   if (!song) return;
   const compat = getSongKeyboardCompatibility(song);
-  if (compat && compat.shiftNeeded) {
-    shiftKeyboardStart(compat.shiftNeeded);
+  if (!compat) return;
+
+  let delta = 0;
+  if (preferOctaveShift && compat.fitsSingleOctaveShift && compat.octaveShiftSemitones) {
+    delta = compat.octaveShiftSemitones;
+  } else if (compat.fitsStaticOctaveShift && compat.octaveShiftSemitones) {
+    delta = compat.octaveShiftSemitones;
+  } else if (compat.shiftNeeded) {
+    delta = compat.shiftNeeded;
+  } else if (compat.fitsSingleOctaveShift && compat.octaveShiftSemitones) {
+    delta = compat.octaveShiftSemitones;
+  }
+
+  if (delta !== 0) {
+    shiftKeyboardStart(delta);
     updateKeyboardRangeWarning();
     renderFilterPills();
     applyCatalogFilters();
@@ -71,24 +102,61 @@ function updateKeyboardRangeWarning() {
   const titleEl = document.getElementById("kbWarningTitle");
   const descEl = document.getElementById("kbWarningDesc");
   const autoFitBtn = document.getElementById("kbWarningAutoFitBtn");
+  const octShiftBtn = document.getElementById("kbWarningOctaveShiftBtn");
   const shiftBtn = document.getElementById("kbWarningShiftBtn");
 
   if (compat.status === "exceeds") {
     banner.style.display = "flex";
-    if (titleEl) titleEl.textContent = `⚠️ Song Exceeds Keyboard Size: "${currentSong.title}"`;
-    if (descEl) descEl.textContent = `Requires ${compat.range.span} keys (${compat.range.minPitch} to ${compat.range.maxPitch}). Current keyboard has ${currentKeyCount} keys (${midiNumberToPitch(currentStartMidi)} to ${midiNumberToPitch(currentStartMidi + currentKeyCount - 1)}).`;
+    if (titleEl) {
+      titleEl.textContent = compat.fitsSingleOctaveShift && compat.singleOctaveDirection
+        ? `↕ Single ${compat.singleOctaveDirection} Reach Needed: "${currentSong.title}"`
+        : `⚠️ Song Exceeds Keyboard Size: "${currentSong.title}"`;
+    }
+    if (descEl) {
+      descEl.textContent = compat.fitsSingleOctaveShift && compat.singleOctaveDirection
+        ? `Requires ${compat.range.span} keys (${compat.range.minPitch} to ${compat.range.maxPitch}). Out-of-range notes are within 1 octave (${compat.singleOctaveDirection}) of your ${currentKeyCount}-key keyboard (${midiNumberToPitch(currentStartMidi)} to ${midiNumberToPitch(currentStartMidi + currentKeyCount - 1)}).`
+        : `Requires ${compat.range.span} keys (${compat.range.minPitch} to ${compat.range.maxPitch}). Current keyboard has ${currentKeyCount} keys (${midiNumberToPitch(currentStartMidi)} to ${midiNumberToPitch(currentStartMidi + currentKeyCount - 1)}).`;
+    }
     if (autoFitBtn) {
       autoFitBtn.style.display = "inline-flex";
       autoFitBtn.textContent = `⚡ Auto-Fit to ${compat.recommendedPresetName || (compat.recommendedPreset + ' Keys')}`;
     }
+    if (octShiftBtn) {
+      if (compat.fitsSingleOctaveShift && compat.singleOctaveDirection) {
+        octShiftBtn.style.display = "inline-flex";
+        octShiftBtn.textContent = `↕ Shift ${compat.singleOctaveDirection}`;
+      } else {
+        octShiftBtn.style.display = "none";
+      }
+    }
     if (shiftBtn) shiftBtn.style.display = "none";
   } else if (compat.status === "shift_needed") {
     banner.style.display = "flex";
-    if (titleEl) titleEl.textContent = `↔ Keyboard Shift Recommended: "${currentSong.title}"`;
-    if (descEl) descEl.textContent = `Notes span ${compat.range.span} keys (${compat.range.minPitch} to ${compat.range.maxPitch}), which fits your ${currentKeyCount}-key keyboard if shifted.`;
+    if (titleEl) {
+      titleEl.textContent = compat.fitsStaticOctaveShift && compat.singleOctaveDirection
+        ? `↕ Press ${compat.singleOctaveDirection} to Fit: "${currentSong.title}"`
+        : `↔ Keyboard Shift Recommended: "${currentSong.title}"`;
+    }
+    if (descEl) {
+      descEl.textContent = compat.fitsStaticOctaveShift && compat.singleOctaveDirection
+        ? `Notes span ${compat.range.span} keys (${compat.range.minPitch} to ${compat.range.maxPitch}) — a single ${compat.singleOctaveDirection} button press fits the entire piece on your ${currentKeyCount}-key keyboard.`
+        : `Notes span ${compat.range.span} keys (${compat.range.minPitch} to ${compat.range.maxPitch}), which fits your ${currentKeyCount}-key keyboard if shifted.`;
+    }
+    if (octShiftBtn) {
+      if (compat.fitsStaticOctaveShift && compat.singleOctaveDirection) {
+        octShiftBtn.style.display = "inline-flex";
+        octShiftBtn.textContent = `↕ Shift ${compat.singleOctaveDirection}`;
+      } else {
+        octShiftBtn.style.display = "none";
+      }
+    }
     if (shiftBtn) {
-      shiftBtn.style.display = "inline-flex";
-      shiftBtn.textContent = `↔ Shift ${compat.shiftNeeded > 0 ? '+' : ''}${compat.shiftNeeded} Semitones`;
+      if (!compat.fitsStaticOctaveShift) {
+        shiftBtn.style.display = "inline-flex";
+        shiftBtn.textContent = `↔ Shift ${compat.shiftNeeded > 0 ? '+' : ''}${compat.shiftNeeded} Semitones`;
+      } else {
+        shiftBtn.style.display = "none";
+      }
     }
     if (autoFitBtn) autoFitBtn.style.display = "none";
   } else {
@@ -99,14 +167,19 @@ function updateKeyboardRangeWarning() {
 function updateFilterHeaderBadges() {
   const currentConfig = { startMidi: currentStartMidi, keyCount: currentKeyCount };
   const handOpts = getActiveHandOptions();
-  const playableCount = songDatabase.filter(s => {
+  let exactCount = 0;
+  let playableCount = 0;
+  songDatabase.forEach(s => {
     const c = evaluateSongKeyboardCompatibility(s, currentConfig, handOpts);
-    return c.fitsExact;
-  }).length;
+    if (c.fitsExact) exactCount++;
+    if (doesSongFitKeyboard(c)) playableCount++;
+  });
 
   const badge = document.getElementById("keyboardFilterStatsBadge");
   if (badge) {
-    badge.textContent = `${playableCount} / ${songDatabase.length} Playable (${currentKeyCount} Keys)`;
+    const shiftCount = playableCount - exactCount;
+    const shiftNote = shiftCount > 0 ? ` · ${shiftCount} shiftable` : "";
+    badge.textContent = `${playableCount} / ${songDatabase.length} Fit (${currentKeyCount}k${shiftNote})`;
   }
 
   const dockLabel = document.getElementById("kbDockFilterLabel");
@@ -133,6 +206,17 @@ function handleFilterByKeyboardToggle(checked) {
   const c2 = document.getElementById("kbDockFilterCheckbox");
   if (c1) c1.checked = filterByKeyboard;
   if (c2) c2.checked = filterByKeyboard;
+
+  // If enabling keyboard filter leaves the current category with 0 songs, switch to Fits My Keyboard
+  if (filterByKeyboard && activeCategory !== "all" && activeCategory !== "fits_keyboard" && activeCategory !== "single_octave_shift") {
+    const currentConfig = { startMidi: currentStartMidi, keyCount: currentKeyCount };
+    const handOpts = getActiveHandOptions();
+    const catMatches = songDatabase.filter(s => s.category === activeCategory && doesSongFitKeyboard(evaluateSongKeyboardCompatibility(s, currentConfig, handOpts))).length;
+    if (catMatches === 0) {
+      activeCategory = "fits_keyboard";
+    }
+  }
+
   renderFilterPills();
   applyCatalogFilters();
 }
@@ -146,9 +230,24 @@ function populateDropdown(songsToUse = songDatabase) {
   const currentConfig = { startMidi: currentStartMidi, keyCount: currentKeyCount };
   const handOpts = getActiveHandOptions();
 
-  // If filterByKeyboard is active, only show compatible songs
+  // If a custom generated scale is currently loaded, surface it cleanly at the top
+  if (currentSong && currentSong.isGeneratedScale) {
+    const customGroup = document.createElement("optgroup");
+    customGroup.label = "🎹 Active Custom Scale";
+    customGroup.dataset.customScale = "true";
+    const customOpt = document.createElement("option");
+    customOpt.value = currentSong.id;
+    customOpt.textContent = currentSong.title;
+    customGroup.appendChild(customOpt);
+    select.appendChild(customGroup);
+  }
+
+  // If filterByKeyboard is active, include exact & shiftable songs (plus ±1 Oct when in that view)
   const songsAllowed = filterByKeyboard
-    ? songsToUse.filter(s => evaluateSongKeyboardCompatibility(s, currentConfig, handOpts).fitsExact)
+    ? songsToUse.filter(s => {
+        const c = evaluateSongKeyboardCompatibility(s, currentConfig, handOpts);
+        return activeCategory === "single_octave_shift" ? Boolean(c.fitsSingleOctaveShift) : doesSongFitKeyboard(c);
+      })
     : songsToUse;
 
   const categories = [...new Set(songDatabase.map(s => s.category))];
@@ -161,7 +260,16 @@ function populateDropdown(songsToUse = songDatabase) {
         const opt = document.createElement("option");
         opt.value = song.id;
         const compat = evaluateSongKeyboardCompatibility(song, currentConfig, handOpts);
-        const tag = (!filterByKeyboard && compat.status === "exceeds") ? ` [⚠️ Needs ${compat.recommendedPreset}k]` : "";
+        let tag = "";
+        if (compat.fitsStaticOctaveShift && compat.singleOctaveDirection) {
+          tag = ` [↕ ${compat.singleOctaveDirection}]`;
+        } else if (compat.status === "shift_needed") {
+          tag = ` [↔ Shift ${compat.shiftNeeded > 0 ? '+' : ''}${compat.shiftNeeded}]`;
+        } else if (!filterByKeyboard && compat.fitsSingleOctaveShift && compat.singleOctaveDirection) {
+          tag = ` [↕ ${compat.singleOctaveDirection}]`;
+        } else if (!filterByKeyboard && compat.status === "exceeds") {
+          tag = ` [⚠️ Needs ${compat.recommendedPreset}k]`;
+        }
         opt.textContent = `${song.title}${tag}`;
         group.appendChild(opt);
       });
@@ -169,7 +277,7 @@ function populateDropdown(songsToUse = songDatabase) {
     }
   });
 
-  if (currentSong && songsAllowed.some(s => s.id === currentSong.id)) {
+  if (currentSong && (currentSong.isGeneratedScale || songsAllowed.some(s => s.id === currentSong.id))) {
     select.value = currentSong.id;
   } else if (songsAllowed.length > 0) {
     select.value = songsAllowed[0].id;
@@ -192,7 +300,18 @@ function loadSong(song) {
   if (scoreContainer) scoreContainer.scrollTop = 0;
   lastScoreScrollTarget = 0;
   lastScoreScrollTime = 0;
-  document.getElementById("songDropdown").value = song.id;
+  const songDropdownEl = document.getElementById("songDropdown");
+  if (songDropdownEl) {
+    if (!song.isGeneratedScale) {
+      const oldCustom = songDropdownEl.querySelector('optgroup[data-custom-scale="true"]');
+      if (oldCustom) oldCustom.remove();
+    }
+    if (song.isGeneratedScale || !Array.from(songDropdownEl.options).some(o => o.value === song.id)) {
+      populateDropdown(songDatabase);
+    }
+    songDropdownEl.value = song.id;
+  }
+  syncScaleBuilderFromSong(song);
   document.getElementById("tempoSlider").value = song.tempo;
   document.getElementById("tempoText").textContent = `Tempo: ${song.tempo} BPM`;
   document.querySelectorAll(".speed-pct-btn").forEach(btn => {
@@ -309,25 +428,40 @@ function renderCatalog(songsToRender) {
   songsToRender.forEach(song => {
     const compat = evaluateSongKeyboardCompatibility(song, currentConfig, handOpts);
     const card = document.createElement("div");
-    const isDisallowed = compat.status === "exceeds";
-    card.className = "catalog-card" 
+    const isSingleOctReachOnly = (compat.status === "exceeds" && compat.fitsSingleOctaveShift);
+    const isDisallowed = (compat.status === "exceeds") && !(activeCategory === "single_octave_shift" && isSingleOctReachOnly);
+    card.className = "catalog-card"
       + (currentSong && song.id === currentSong.id ? " active-card" : "")
       + (isDisallowed ? " disallowed-song" : "");
     card.dataset.id = song.id;
     card.dataset.compat = compat.status;
+    if (compat.fitsSingleOctaveShift && compat.singleOctaveDirection) {
+      card.dataset.octaveShift = compat.singleOctaveDirection;
+    }
 
     let compatTagHtml = "";
     if (compat.status === "fits") {
       compatTagHtml = `<span class="compat-tag compat-fits" title="Fits current ${currentKeyCount}-key keyboard">✓ Fits ${currentKeyCount}k</span>`;
+    } else if (compat.status === "shift_needed" && compat.fitsStaticOctaveShift && compat.singleOctaveDirection) {
+      compatTagHtml = `<span class="compat-tag compat-oct-shift" title="${compat.statusMessage}">↕ ${compat.singleOctaveDirection} Shift</span>`;
     } else if (compat.status === "shift_needed") {
       compatTagHtml = `<span class="compat-tag compat-shift" title="${compat.statusMessage}">↔ Shift (${compat.shiftNeeded > 0 ? '+' : ''}${compat.shiftNeeded})</span>`;
+    } else if (isSingleOctReachOnly && compat.singleOctaveDirection) {
+      compatTagHtml = `<span class="compat-tag compat-oct-shift" title="${compat.statusMessage}">↕ ${compat.singleOctaveDirection} Reach</span>`;
     } else {
       compatTagHtml = `<span class="compat-tag compat-exceeds" title="${compat.statusMessage}">🚫 Needs ${compat.recommendedPreset}k</span>`;
     }
 
-    const actionRight = isDisallowed
-      ? `<span class="card-action-auto-fit" data-action="autofit" title="Auto-expand keyboard to ${compat.recommendedPreset} keys and load">⚡ Auto-Fit (${compat.recommendedPreset}k) & Load</span>`
-      : `<span>Load Piece →</span>`;
+    let actionRight = `<span>Load Piece →</span>`;
+    if (compat.status === "shift_needed") {
+      if (compat.fitsStaticOctaveShift && compat.singleOctaveDirection) {
+        actionRight = `<span class="card-action-shift-load" data-action="shiftload" title="Shift keyboard ${compat.singleOctaveDirection} and load">↕ ${compat.singleOctaveDirection} & Load</span>`;
+      } else {
+        actionRight = `<span class="card-action-shift-load" data-action="shiftload" title="Shift keyboard by ${compat.shiftNeeded > 0 ? '+' : ''}${compat.shiftNeeded} semitones and load">↔ Shift & Load</span>`;
+      }
+    } else if (compat.status === "exceeds") {
+      actionRight = `<span class="card-action-auto-fit" data-action="autofit" title="Auto-expand keyboard to ${compat.recommendedPreset} keys and load">⚡ Auto-Fit (${compat.recommendedPreset}k) & Load</span>`;
+    }
 
     const songInstId = (window.MusicTheory && window.MusicTheory.getSongDefaultInstrument)
       ? window.MusicTheory.getSongDefaultInstrument(song)
@@ -363,6 +497,12 @@ function renderCatalog(songsToRender) {
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
+      if (e.target.dataset.action === "shiftload" || e.target.closest("[data-action='shiftload']")) {
+        shiftKeyboardToFitSong(song);
+        loadSong(song);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
       loadSong(song);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
@@ -380,17 +520,22 @@ function renderFilterPills() {
   const handOpts = getActiveHandOptions();
   const compatibleCount = songDatabase.filter(s => {
     const c = evaluateSongKeyboardCompatibility(s, currentConfig, handOpts);
-    return c.fitsExact;
+    return doesSongFitKeyboard(c);
+  }).length;
+  const singleOctaveCount = songDatabase.filter(s => {
+    const c = evaluateSongKeyboardCompatibility(s, currentConfig, handOpts);
+    return Boolean(c.fitsSingleOctaveShift);
   }).length;
 
   const uniqueCats = [...new Set(songDatabase.map(s => s.category).filter(Boolean))];
   const categories = [
     { key: "all", label: `All (${songDatabase.length})` },
     { key: "fits_keyboard", label: `🎹 Fits My Keyboard (${compatibleCount})` },
+    { key: "single_octave_shift", label: `↕ ±1 Octave Shift (${singleOctaveCount})`, extraClass: "filter-octave-shift" },
     ...uniqueCats.map(cat => {
       let count = songDatabase.filter(s => s.category === cat).length;
       if (filterByKeyboard) {
-        count = songDatabase.filter(s => s.category === cat && evaluateSongKeyboardCompatibility(s, currentConfig, handOpts).fitsExact).length;
+        count = songDatabase.filter(s => s.category === cat && doesSongFitKeyboard(evaluateSongKeyboardCompatibility(s, currentConfig, handOpts))).length;
       }
       return {
         key: cat,
@@ -401,7 +546,9 @@ function renderFilterPills() {
 
   categories.forEach(cat => {
     const btn = document.createElement("button");
-    btn.className = "catalog-filter" + (activeCategory === cat.key ? " active" : "");
+    btn.className = "catalog-filter"
+      + (cat.extraClass ? ` ${cat.extraClass}` : "")
+      + (activeCategory === cat.key ? " active" : "");
     btn.dataset.filter = cat.key;
     btn.textContent = cat.label;
 
@@ -425,20 +572,42 @@ function applyCatalogFilters() {
 
   const filtered = songDatabase.filter(s => {
     const compat = evaluateSongKeyboardCompatibility(s, currentConfig, handOpts);
-    const matchesKb = !filterByKeyboard || compat.fitsExact;
+    const fitsKb = doesSongFitKeyboard(compat);
+    const matchesKb = !filterByKeyboard || fitsKb || (activeCategory === "single_octave_shift" && Boolean(compat.fitsSingleOctaveShift));
 
     let matchesCat = false;
     if (activeCategory === "all") {
       matchesCat = true;
     } else if (activeCategory === "fits_keyboard") {
-      matchesCat = compat.fitsExact;
+      matchesCat = fitsKb;
+    } else if (activeCategory === "single_octave_shift") {
+      matchesCat = Boolean(compat.fitsSingleOctaveShift);
     } else {
       matchesCat = (s.category === activeCategory);
     }
 
-    const matchesSearch = s.title.toLowerCase().includes(query) || s.rh.toLowerCase().includes(query);
+    const matchesSearch = !query
+      || s.title.toLowerCase().includes(query)
+      || s.rh.toLowerCase().includes(query)
+      || (s.category && s.category.toLowerCase().includes(query));
     return matchesCat && matchesSearch && matchesKb;
   });
+
+  if (activeCategory === "fits_keyboard") {
+    filtered.sort((a, b) => {
+      const ca = evaluateSongKeyboardCompatibility(a, currentConfig, handOpts);
+      const cb = evaluateSongKeyboardCompatibility(b, currentConfig, handOpts);
+      const rank = c => c.fitsExact ? 0 : (c.fitsStaticOctaveShift ? 1 : 2);
+      return rank(ca) - rank(cb);
+    });
+  } else if (activeCategory === "single_octave_shift") {
+    filtered.sort((a, b) => {
+      const ca = evaluateSongKeyboardCompatibility(a, currentConfig, handOpts);
+      const cb = evaluateSongKeyboardCompatibility(b, currentConfig, handOpts);
+      const rank = c => c.fitsStaticOctaveShift ? 0 : 1;
+      return rank(ca) - rank(cb);
+    });
+  }
 
   renderCatalog(filtered);
   populateDropdown(filtered);
@@ -544,6 +713,7 @@ function initCatalogAndLayerControls() {
   
   const catalogKbScopeSelect = document.getElementById("catalogKbScopeSelect");
   if (catalogKbScopeSelect) {
+    catalogKbScopeSelect.value = keyboardFilterScope;
     catalogKbScopeSelect.addEventListener("change", (e) => {
       keyboardFilterScope = e.target.value;
       try {
@@ -559,10 +729,15 @@ function initCatalogAndLayerControls() {
   if (kbWarningAutoFitBtn) {
     kbWarningAutoFitBtn.addEventListener("click", () => autoFitKeyboardToSong(currentSong));
   }
+
+  const kbWarningOctaveShiftBtn = document.getElementById("kbWarningOctaveShiftBtn");
+  if (kbWarningOctaveShiftBtn) {
+    kbWarningOctaveShiftBtn.addEventListener("click", () => shiftKeyboardToFitSong(currentSong, true));
+  }
   
   const kbWarningShiftBtn = document.getElementById("kbWarningShiftBtn");
   if (kbWarningShiftBtn) {
-    kbWarningShiftBtn.addEventListener("click", () => shiftKeyboardToFitSong(currentSong));
+    kbWarningShiftBtn.addEventListener("click", () => shiftKeyboardToFitSong(currentSong, false));
   }
   
   const kbWarningDismissBtn = document.getElementById("kbWarningDismissBtn");
@@ -678,4 +853,102 @@ function initCatalogAndLayerControls() {
     const found = songDatabase.find(s => s.id === e.target.value);
     if (found) loadSong(found);
   });
+
+  initRepertoireScaleBuilder();
+}
+
+function syncScaleBuilderFromSong(song) {
+  if (!song || !song.scaleMeta) return;
+  const rootEl = document.getElementById("repScaleRootSelect");
+  const typeEl = document.getElementById("repScaleTypeSelect");
+  const octEl = document.getElementById("repScaleOctavesSelect");
+  const dirEl = document.getElementById("repScaleDirectionSelect");
+  const handEl = document.getElementById("repScaleHandsSelect");
+  if (rootEl && song.scaleMeta.root) rootEl.value = song.scaleMeta.root;
+  if (typeEl && song.scaleMeta.scaleType) typeEl.value = song.scaleMeta.scaleType;
+  if (octEl && song.scaleMeta.octaves) octEl.value = String(song.scaleMeta.octaves);
+  if (dirEl && song.scaleMeta.direction) dirEl.value = song.scaleMeta.direction;
+  if (handEl && song.scaleMeta.handMode) handEl.value = song.scaleMeta.handMode;
+}
+
+function loadCustomRepertoireScale() {
+  if (!window.MusicTheory || typeof window.MusicTheory.buildScalePracticeSong !== "function") return;
+  const root = document.getElementById("repScaleRootSelect")?.value || "C";
+  const scaleType = document.getElementById("repScaleTypeSelect")?.value || "major";
+  const octaves = parseInt(document.getElementById("repScaleOctavesSelect")?.value || "1", 10);
+  const direction = document.getElementById("repScaleDirectionSelect")?.value || "asc_desc";
+  const handMode = document.getElementById("repScaleHandsSelect")?.value || "both_parallel";
+
+  const scaleSong = window.MusicTheory.buildScalePracticeSong({
+    root,
+    scaleType,
+    octaves,
+    direction,
+    handMode,
+    tempo: 96,
+    isGeneratedScale: true
+  });
+  if (!scaleSong) return;
+
+  const toggleRH = document.getElementById("toggleRH");
+  const toggleLH = document.getElementById("toggleLH");
+  const toggleDyads = document.getElementById("toggleDyads");
+  const toggleFingers = document.getElementById("toggleFingers");
+  const lhStyleSelect = document.getElementById("lhStyleSelect");
+
+  if (toggleRH && toggleLH) {
+    if (handMode === "rh_only") {
+      toggleRH.checked = true;
+      toggleLH.checked = false;
+    } else if (handMode === "lh_only") {
+      toggleRH.checked = false;
+      toggleLH.checked = true;
+    } else {
+      toggleRH.checked = true;
+      toggleLH.checked = true;
+    }
+  }
+  if (toggleDyads) toggleDyads.checked = false;
+  if (toggleFingers) toggleFingers.checked = true;
+  if (lhStyleSelect) lhStyleSelect.value = "song";
+
+  loadSong(scaleSong);
+  updateLayerToggleClasses();
+}
+
+function openScaleStudioFromRepertoire() {
+  const root = document.getElementById("repScaleRootSelect")?.value || "C";
+  const scaleType = document.getElementById("repScaleTypeSelect")?.value || "major";
+  const direction = document.getElementById("repScaleDirectionSelect")?.value || "asc_desc";
+  const handMode = document.getElementById("repScaleHandsSelect")?.value || "both_parallel";
+
+  if (typeof currentTonic !== "undefined") currentTonic = root;
+  if (typeof currentScaleFormula !== "undefined") currentScaleFormula = scaleType;
+  if (typeof currentScaleHand !== "undefined") currentScaleHand = (handMode === "lh_only") ? "lh" : "rh";
+  if (typeof currentScaleDirection !== "undefined") currentScaleDirection = (direction === "asc") ? "asc" : "asc_desc";
+
+  document.querySelectorAll("#tonicSelectorRow .tonic-btn").forEach(b => {
+    b.classList.toggle("active", b.dataset.tonic === root);
+  });
+  document.querySelectorAll("#scaleFormulaPills .scale-pill-btn").forEach(b => {
+    b.classList.toggle("active", b.dataset.scale === scaleType);
+  });
+  const studioHandSel = document.getElementById("scaleHandSelect");
+  if (studioHandSel) studioHandSel.value = (handMode === "lh_only") ? "lh" : "rh";
+  const studioDirSel = document.getElementById("scaleDirectionSelect");
+  if (studioDirSel) studioDirSel.value = (direction === "asc") ? "asc" : "asc_desc";
+
+  const scalesNav = document.querySelector('.mode-nav-btn[data-mode="scales"]');
+  if (scalesNav) scalesNav.click();
+}
+
+function initRepertoireScaleBuilder() {
+  const loadBtn = document.getElementById("repLoadScaleBtn");
+  if (loadBtn) {
+    loadBtn.addEventListener("click", loadCustomRepertoireScale);
+  }
+  const studioBtn = document.getElementById("repOpenScaleStudioBtn");
+  if (studioBtn) {
+    studioBtn.addEventListener("click", openScaleStudioFromRepertoire);
+  }
 }

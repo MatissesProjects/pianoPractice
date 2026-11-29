@@ -232,7 +232,7 @@
     <div class="practice-stage">
       <div class="stage-top">
         <div class="dropdown-container">
-          <label class="section-label" for="songDropdown">Select Song to Practice</label>
+          <label class="section-label" for="songDropdown">Select Song or Scale to Practice</label>
           <select id="songDropdown" class="song-dropdown"></select>
         </div>
 
@@ -287,6 +287,57 @@
               <span>🎤 Lyrics</span>
             </label>
           </div>
+        </div>
+      </div>
+
+      <!-- QUICK SCALE PRACTICE BUILDER (Load any key/scale directly onto main practice score) -->
+      <div class="rep-scale-practice-bar" id="repertoireScaleBar">
+        <div class="rep-scale-bar-title">
+          <span class="rep-scale-badge">🎹 Scale Builder</span>
+          <span class="rep-scale-subtitle">Load any scale onto the main score:</span>
+        </div>
+        <div class="rep-scale-controls">
+          <select id="repScaleRootSelect" class="rep-scale-select" aria-label="Select Scale Root Key" title="Root Key">
+            <option value="C" selected>C</option>
+            <option value="Db">C♯ / D♭</option>
+            <option value="D">D</option>
+            <option value="Eb">D♯ / E♭</option>
+            <option value="E">E</option>
+            <option value="F">F</option>
+            <option value="F#">F♯ / G♭</option>
+            <option value="G">G</option>
+            <option value="Ab">G♯ / A♭</option>
+            <option value="A">A</option>
+            <option value="Bb">A♯ / B♭</option>
+            <option value="B">B</option>
+          </select>
+          <select id="repScaleTypeSelect" class="rep-scale-select" aria-label="Select Scale Type" title="Scale / Mode Formula">
+            <option value="major" selected>Major (Ionian)</option>
+            <option value="natural_minor">Natural Minor</option>
+            <option value="harmonic_minor">Harmonic Minor</option>
+            <option value="major_pentatonic">Major Pentatonic</option>
+            <option value="minor_pentatonic">Minor Pentatonic</option>
+            <option value="blues">Blues Scale</option>
+            <option value="dorian">Dorian Mode</option>
+            <option value="mixolydian">Mixolydian Mode</option>
+          </select>
+          <select id="repScaleOctavesSelect" class="rep-scale-select" aria-label="Select Scale Octaves" title="Octave Span">
+            <option value="1" selected>1 Octave</option>
+            <option value="2">2 Octaves</option>
+          </select>
+          <select id="repScaleDirectionSelect" class="rep-scale-select" aria-label="Select Scale Direction" title="Scale Direction">
+            <option value="asc_desc" selected>↔ Asc & Desc</option>
+            <option value="asc">↗ Ascending</option>
+            <option value="desc">↘ Descending</option>
+          </select>
+          <select id="repScaleHandsSelect" class="rep-scale-select" aria-label="Select Scale Hands Mode" title="Hand Arrangement">
+            <option value="both_parallel" selected>👐 Both Hands</option>
+            <option value="rh_bass">🎹 RH + Bass</option>
+            <option value="rh_only">🤚 Right Hand</option>
+            <option value="lh_only">🤚 Left Hand</option>
+          </select>
+          <button type="button" id="repLoadScaleBtn" class="rep-scale-load-btn" title="Generate and load this scale directly onto the main interactive score">▶ Practice Scale</button>
+          <button type="button" id="repOpenScaleStudioBtn" class="range-shift-btn rep-scale-studio-link" title="Open the full Scales & Theory Studio tab">✨ Scale Studio →</button>
         </div>
       </div>
 
@@ -413,6 +464,7 @@
         </div>
         <div class="warning-actions">
           <button class="range-shift-btn auto-fit-btn" id="kbWarningAutoFitBtn" title="Automatically set keyboard size and range to fit this song">⚡ Auto-Fit Keyboard</button>
+          <button class="range-shift-btn" id="kbWarningOctaveShiftBtn" style="display: none;" title="Press a single ±1 Octave shift to bring this piece into range">↕ Shift ±1 Oct</button>
           <button class="range-shift-btn" id="kbWarningShiftBtn" style="display: none;" title="Shift start key to bring this piece into range">↔ Shift to Fit</button>
           <button class="range-shift-btn" id="kbWarningDismissBtn" title="Dismiss warning" style="color:var(--text-muted);">✕ Dismiss</button>
         </div>

@@ -3748,3 +3748,123 @@ h1 {
   border-color: rgba(52, 211, 153, 0.5);
   background: rgba(6, 95, 70, 0.3);
 }
+
+/* ============================================================================
+   MILESTONE 47: QUICK SCALE PRACTICE BUILDER & ±1 OCTAVE KEYBOARD-FIT STYLES
+   ============================================================================ */
+.rep-scale-practice-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 0.9rem;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.1) 0%, rgba(139, 92, 246, 0.1) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 10px;
+  padding: 0.6rem 0.9rem;
+  margin-bottom: 1rem;
+}
+
+.rep-scale-bar-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.rep-scale-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #0b1120;
+  background: linear-gradient(135deg, #38bdf8 0%, #a78bfa 100%);
+  padding: 0.22rem 0.6rem;
+  border-radius: 9999px;
+}
+
+.rep-scale-subtitle {
+  font-size: 0.8rem;
+  color: #cbd5e1;
+  font-weight: 600;
+}
+
+.rep-scale-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.rep-scale-select {
+  background: var(--bg-card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 0.34rem 0.55rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rep-scale-select:focus {
+  outline: none;
+  border-color: #38bdf8;
+}
+
+.rep-scale-load-btn {
+  background: linear-gradient(135deg, #0284c7 0%, #6366f1 100%);
+  color: #ffffff;
+  border: 1px solid rgba(125, 211, 252, 0.45);
+  border-radius: 7px;
+  padding: 0.38rem 0.85rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.12s, filter 0.15s;
+}
+
+.rep-scale-load-btn:hover {
+  filter: brightness(1.12);
+  transform: translateY(-1px);
+}
+
+.rep-scale-studio-link {
+  font-size: 0.76rem;
+  color: #c4b5fd;
+  border-color: rgba(167, 139, 250, 0.35);
+}
+
+.compat-tag.compat-oct-shift {
+  background: rgba(139, 92, 246, 0.18);
+  color: #c4b5fd;
+  border: 1px solid rgba(167, 139, 250, 0.45);
+}
+
+.card-action-shift-load {
+  color: #7dd3fc;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0.2rem 0.55rem;
+  border-radius: 4px;
+  background: rgba(14, 165, 233, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  transition: all 0.15s;
+}
+
+.card-action-shift-load:hover {
+  background: rgba(14, 165, 233, 0.34);
+  color: #e0f2fe;
+}
+
+.catalog-filter.filter-octave-shift {
+  border-color: rgba(167, 139, 250, 0.45);
+  color: #ddd6fe;
+}
+
+.catalog-filter.filter-octave-shift.active,
+.catalog-filter.filter-octave-shift:hover {
+  background: #8b5cf6;
+  color: #ffffff;
+  border-color: #a78bfa;
+}
