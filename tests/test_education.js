@@ -1100,7 +1100,73 @@ console.log("=== Running Piano Education Suite Tests ===");
   console.log("✔ Test 24: 🎹 Milestone 47 Repertoire Scale Practice Engine & ±1 Octave Keyboard-Fit Evaluator passed");
 }
 
-console.log("=== ALL 24 EDUCATION SUITE TESTS PASSED SUCCESSFULLY! ===");
+// ==========================================
+// TEST 25: 🕹️ Milestone 48 Piano Arcade Note Proximity Scoring & Target Pool Engine
+// ==========================================
+{
+  assert.strictEqual(typeof MusicTheory.evaluateNoteProximity, "function", "evaluateNoteProximity must be exported");
+  assert.strictEqual(typeof MusicTheory.pickArcadeTargetNote, "function", "pickArcadeTargetNote must be exported");
+  assert.ok(MusicTheory.ARCADE_NOTE_POOLS && MusicTheory.ARCADE_NOTE_POOLS.c_major, "ARCADE_NOTE_POOLS must be exported");
+
+  // 25.1 Exact, ±1 st, ±2 st, ±3..4 st, ±5..6 st, ≥7 st, and Octave Match grading
+  const exact = MusicTheory.evaluateNoteProximity("E4", "E4");
+  assert.strictEqual(exact.grade, "PERFECT");
+  assert.strictEqual(exact.quality, 1.0);
+  assert.strictEqual(exact.accuracyPct, 100);
+  assert.strictEqual(exact.direction, "exact");
+
+  const greatLow = MusicTheory.evaluateNoteProximity("D#4", "E4");
+  assert.strictEqual(greatLow.grade, "GREAT");
+  assert.strictEqual(greatLow.quality, 0.8);
+  assert.strictEqual(greatLow.semitoneDelta, -1);
+  assert.strictEqual(greatLow.direction, "low");
+
+  const octaveMatch = MusicTheory.evaluateNoteProximity("E5", "E4");
+  assert.strictEqual(octaveMatch.grade, "OCTAVE");
+  assert.strictEqual(octaveMatch.isOctaveMatch, true);
+  assert.strictEqual(octaveMatch.quality, 0.72);
+
+  const goodHigh = MusicTheory.evaluateNoteProximity("F#4", "E4");
+  assert.strictEqual(goodHigh.grade, "GOOD");
+  assert.strictEqual(goodHigh.quality, 0.6);
+  assert.strictEqual(goodHigh.semitoneDelta, 2);
+  assert.strictEqual(goodHigh.direction, "high");
+
+  const fair = MusicTheory.evaluateNoteProximity("G4", "E4");
+  assert.strictEqual(fair.grade, "FAIR");
+  assert.strictEqual(fair.quality, 0.35);
+
+  const weak = MusicTheory.evaluateNoteProximity("A4", "E4");
+  assert.strictEqual(weak.grade, "WEAK");
+  assert.strictEqual(weak.quality, 0.15);
+
+  const miss = MusicTheory.evaluateNoteProximity("C5", "E4");
+  assert.strictEqual(miss.grade, "MISS");
+  assert.strictEqual(miss.quality, 0);
+
+  // Monotonicity: closer semitone distance always yields >= quality (excluding octave equivalence)
+  const distances = [0, 1, 2, 3, 5, 8];
+  const qualities = distances.map(d => MusicTheory.evaluateNoteProximity(60 + d, 60).quality);
+  for (let i = 1; i < qualities.length; i++) {
+    assert.ok(qualities[i] <= qualities[i - 1], "Proximity quality must monotonically decrease with distance");
+  }
+
+  // 25.2 Note Pool Clamping to Active Keyboard Range
+  const kb25 = { startMidi: 48, keyCount: 25 }; // C3..C5 (48..72)
+  for (let i = 0; i < 30; i++) {
+    const t = MusicTheory.pickArcadeTargetNote("c_major", kb25, 60);
+    assert.ok(t.midi >= 48 && t.midi <= 72, `Target ${t.pitch} must stay inside 25k keyboard`);
+    assert.notStrictEqual(t.midi, 60, "excludeMidi must avoid immediate repeat when pool > 1");
+  }
+
+  const kbHigh = { startMidi: 72, keyCount: 25 }; // C5..C7 (outside C4-G4 preset)
+  const fallbackNote = MusicTheory.pickArcadeTargetNote("c_5finger", kbHigh, null);
+  assert.ok(fallbackNote.midi >= 72 && fallbackNote.midi <= 96, "Out-of-pool keyboard must safely fall back to notes inside active keyboard");
+
+  console.log("✔ Test 25: 🕹️ Milestone 48 Piano Arcade Note Proximity Scoring & Target Pool Engine passed");
+}
+
+console.log("=== ALL 25 EDUCATION SUITE TESTS PASSED SUCCESSFULLY! ===");
 
 
 

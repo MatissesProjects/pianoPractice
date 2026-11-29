@@ -637,6 +637,22 @@
   - [x] **Automated Test Suite (`tests/test_education.js` Test 24 & `tests/test_score_engine.js` Test 45)**:
     - [x] Added Test 24 (validating all 2,304 generated scale combinations, 16 curated Scales, Theory DNA, and ±1 Octave shift math) and Test 45 (UI markup, CSS, catalog logic, and compact keyboard counts) — all **69/69 automated tests passing**.
 
+- [x] **Milestone 48: Extensible Piano Practice Arcade & Pitch-Proximity Musical Games (`GAMES_PLAN.md`)**
+  - [x] **Universal Musical Pitch Proximity Engine (`theory.js`)**:
+    - [x] Added and exported `evaluateNoteProximity(played, target)` grading note hits across `PERFECT` (0 st = 100%), `GREAT` (±1 st = 80%), `OCTAVE` (same pitch class = 72%), `GOOD` (±2 st = 60%), `FAIR` (±3–4 st = 35%), `WEAK` (±5–6 st = 15%), and `MISS` (≥7 st = 0%) with signed semitone delta and directional coaching.
+    - [x] Added and exported `ARCADE_NOTE_POOLS` (`c_5finger`, `c_major`, `two_octaves`, `accidentals`, `keyboard_auto`) and `pickArcadeTargetNote()` automatically clamping target notes inside the player's active keyboard range.
+  - [x] **Extensible Plugin Registry & Shared Arcade Host (`js/games/arcade-engine.js`, `index.html`, `styles.css`, `js/edu-modes.js`, `js/app.js`)**:
+    - [x] Created `window.PianoArcade` plugin registry (`registerGame`, `selectGame`, `startActiveGame`, `stopActiveGame`, `handleNoteInput`) with shared SVG target staff, Prompt Modes (`Staff + Note Name`, `Staff Only`, `Ear Only`), Difficulty selector, optional keyboard hint glow, live Proximity Meter, Web Audio SFX, and per-game `localStorage` high scores.
+    - [x] Added 7th navigation tab `🕹️ Piano Arcade` (`#panelArcade`) and routed MIDI & on-screen keyboard inputs cleanly through `handleEducationalNoteInput`.
+  - [x] **Four Self-Contained Separate Drop-In Game Files (`js/games/*.js`)**:
+    - [x] `js/games/connect4.js`: Strategic Connect 4 vs AI — exact notes drop dead-on (3 Perfects unlock Bonus Double-Turn); pitch errors drift discs left/right by semitone direction.
+    - [x] `js/games/pong.js`: 60fps Canvas Ping Pong vs AI — note proximity controls paddle intercept lock-on and launches golden Power Smashes on exact hits.
+    - [x] `js/games/tetris.js`: 60fps Canvas Harmonic Tetris — built-in Grandmaster optimal placement solver & ghost slot driven directly by pitch proximity.
+    - [x] `js/games/snake.js`: 60fps Canvas Musical Snake — exact pitch locks onto target apples with golden turbo steering while misses veer sideways.
+  - [x] **Automated Test Suite & Architecture Plan (`GAMES_PLAN.md`, `tests/test_education.js` Test 25, `tests/test_score_engine.js` Test 46)**:
+    - [x] Documented the drop-in plugin contract and copy-paste template in `GAMES_PLAN.md`.
+    - [x] Added Test 25 and Test 46 (including live headless VM execution of all 4 game plugin files and dynamic 5th plugin drop-in registration) — all **71/71 automated tests passing**.
+
 
 
 

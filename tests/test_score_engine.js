@@ -3308,9 +3308,14 @@ const {
     "js/playback-practice.js",
     "js/catalog.js",
     "js/edu-modes.js",
+    "js/games/arcade-engine.js",
+    "js/games/connect4.js",
+    "js/games/pong.js",
+    "js/games/tetris.js",
+    "js/games/snake.js",
     "js/app.js"
   ];
-  assert.deepStrictEqual(scriptPaths, expectedScripts, "index.html must load all 9 js/*.js modules in exact dependency order");
+  assert.deepStrictEqual(scriptPaths, expectedScripts, "index.html must load all js/*.js modules and game plugins in exact dependency order");
 
   // 39.2 Synthesizer Deduplication & First-Note Init Fix
   const synthHeaderMatch = combinedScript.match(/function synthesizeTimbre\([\s\S]{0,400}/);
@@ -3743,6 +3748,163 @@ const {
   assertDomIdIntegrity();
 
   console.log("✔ Test 45: 🎹 Milestone 47 Repertoire Scale Practice Builder, Curated Scales & Fixed Fits-My-Keyboard / ±1 Octave Category passed");
+}
+
+// ==========================================
+// TEST 46: 🕹️ Milestone 48 Extensible Piano Arcade Host & Separate Drop-In Game Plugins
+// ==========================================
+{
+  const vm = require("vm");
+  const sources = loadProjectSources();
+
+  // 46.1 Arcade Navigation, Panel DOM IDs & CSS Selectors
+  [
+    'data-mode="arcade"',
+    'id="panelArcade"',
+    'id="arcadePoolSelect"',
+    'id="arcadePromptModeSelect"',
+    'id="arcadeDifficultySelect"',
+    'id="arcadeKeyHintToggle"',
+    'id="arcadeGameGrid"',
+    'id="arcadeGameStage"',
+    'id="arcadeActiveGameTitle"',
+    'id="arcadeStatusBanner"',
+    'id="arcadeStartBtn"',
+    'id="arcadeStopBtn"',
+    'id="arcadeResultOverlay"',
+    'id="arcadeResultReplayBtn"',
+    'id="arcadeTargetPrompt"',
+    'id="arcadeHearNoteBtn"',
+    'id="arcadeTargetStaffSvg"',
+    'id="arcadeTargetPitchBadge"',
+    'id="arcadeProximityGrade"',
+    'id="arcadeProximityFill"',
+    'id="arcadeProximityFeedback"',
+    'id="arcadeScoreVal"',
+    'id="arcadeHighScoreVal"',
+    'id="arcadeAccuracyVal"',
+    'id="arcadeStreakVal"',
+    'id="arcadeHowToPlayText"'
+  ].forEach(attr => {
+    assert.ok(sources.html.includes(attr), `index.html must include ${attr}`);
+  });
+
+  [
+    ".arcade-studio-box",
+    ".arcade-game-grid",
+    ".arcade-game-card.is-active",
+    ".arcade-prox-fill",
+    ".c4-board",
+    ".piano-key.white.arcade-target-hint"
+  ].forEach(sel => {
+    assert.ok(sources.css.includes(sel), `styles.css must define ${sel}`);
+  });
+
+  // 46.2 Mode Routing & Bootstrap Wiring
+  assert.ok(sources.scripts["js/edu-modes.js"].includes('activeEducationalMode === "arcade"'), "edu-modes.js must route note input & cleanup for arcade mode");
+  assert.ok(sources.scripts["js/app.js"].includes("window.PianoArcade.init()"), "app.js must initialize PianoArcade");
+
+  // 46.3 Live VM Execution of arcade-engine.js + All 4 Separate Game Plugin Files + Custom 5th Plugin Drop-In Test
+  const sandbox = {
+    window: null,
+    globalThis: null,
+    MusicTheory,
+    performance: { now: () => 1000 },
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    localStorage: { getItem: () => null, setItem: () => {} },
+    document: {
+      getElementById: () => null,
+      querySelectorAll: () => [],
+      createElement: (tag) => ({
+        tagName: tag.toUpperCase(),
+        width: 400,
+        height: 400,
+        className: "",
+        style: {},
+        dataset: {},
+        innerHTML: "",
+        appendChild: () => {},
+        querySelectorAll: () => [],
+        addEventListener: () => {},
+        getContext: () => ({
+          fillStyle: "", strokeStyle: "", lineWidth: 1, font: "", textAlign: "", textBaseline: "", globalAlpha: 1,
+          fillRect: () => {}, strokeRect: () => {}, clearRect: () => {},
+          beginPath: () => {}, moveTo: () => {}, lineTo: () => {}, arc: () => {}, fill: () => {}, stroke: () => {},
+          setLineDash: () => {}, fillText: () => {}, save: () => {}, restore: () => {}
+        })
+      })
+    }
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+
+  const gameFiles = [
+    "js/games/arcade-engine.js",
+    "js/games/connect4.js",
+    "js/games/pong.js",
+    "js/games/tetris.js",
+    "js/games/snake.js"
+  ];
+  gameFiles.forEach(file => {
+    assert.ok(sources.scripts[file], `${file} must be loaded by index.html`);
+    vm.runInContext(sources.scripts[file], sandbox, { filename: file });
+  });
+
+  const games = sandbox.PianoArcade.getGames();
+  assert.deepStrictEqual(
+    Array.from(games, g => g.id),
+    ["connect4", "pong", "tetris", "snake"],
+    "PianoArcade registry must register all 4 separate game plugin files"
+  );
+
+  // Exercise every registered game plugin through mount -> start -> exact note hit -> off-pitch note hit -> stop -> unmount
+  games.forEach(def => {
+    let lastTarget = null;
+    let evalCount = 0;
+    const mockHost = {
+      getDifficulty: () => "normal",
+      getPoolId: () => "c_major",
+      getPromptMode: () => "staff_name",
+      pickTargetNote: () => ({ midi: 64, pitch: "E4", noteLetter: "E", freq: 329.63, clef: "treble", diatonicStep: 2 }),
+      setTargetNote: (n) => { lastTarget = n; },
+      evaluateNote: (played, tgt) => {
+        evalCount++;
+        return MusicTheory.evaluateNoteProximity(played, tgt);
+      },
+      updateScore: () => {},
+      playSfx: () => {},
+      endGame: () => {}
+    };
+    const inst = def.createInstance(mockHost);
+    const mockStage = sandbox.document.createElement("div");
+    inst.mount(mockStage);
+    inst.start();
+    assert.ok(lastTarget && lastTarget.midi === 64, `${def.id} must set an initial target note on start()`);
+    inst.onNoteInput({ pitch: "E4", midi: 64, freq: 329.63 });
+    assert.ok(evalCount >= 1, `${def.id} must evaluate note proximity on exact note input`);
+    inst.onNoteInput({ pitch: "C4", midi: 60, freq: 261.63 });
+    inst.stop();
+    inst.unmount();
+  });
+
+  // Verify third-party / future drop-in extensibility via registerGame
+  sandbox.PianoArcade.registerGame({
+    id: "custom-plugin-smoke",
+    title: "Custom Plugin",
+    icon: "✨",
+    createInstance: () => ({ mount() {}, start() {}, stop() {}, unmount() {}, onNoteInput() {} })
+  });
+  assert.strictEqual(sandbox.PianoArcade.getGames().length, 5, "PianoArcade.registerGame must allow dropping in additional games dynamically");
+
+  // 46.4 Syntax & DOM Integrity Validation
+  assertValidProjectScripts("Test 46");
+  assertDomIdIntegrity();
+
+  console.log("✔ Test 46: 🕹️ Milestone 48 Extensible Piano Arcade Host & Separate Drop-In Game Plugins passed");
 }
 
 console.log("=== ALL SCORE ENGINE & BASS CLEF ALIGNMENT TESTS PASSED! ===");
