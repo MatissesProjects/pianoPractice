@@ -357,6 +357,227 @@
     };
   }
 
+  function toPlayableScalePitch(pitchStr, midiNum, useFlat = false) {
+    if (pitchStr && pitchToMidi(pitchStr) !== null) return pitchStr;
+    return midiToPitch(midiNum, useFlat) || "C4";
+  }
+
+  function buildScalePracticeSong(options = {}) {
+    const rawRoot = (options && options.root) ? String(options.root).trim() : "C";
+    const root = NOTE_OFFSETS[rawRoot] !== undefined ? rawRoot : "C";
+    const scaleType = (options && options.scaleType && SCALE_FORMULAS[options.scaleType]) ? options.scaleType : "major";
+    const octaves = (options && Number(options.octaves) === 2) ? 2 : 1;
+    const direction = (options && ["asc_desc", "asc", "desc"].includes(options.direction)) ? options.direction : "asc_desc";
+    const handMode = (options && ["both_parallel", "rh_bass", "rh_only", "lh_only"].includes(options.handMode)) ? options.handMode : "both_parallel";
+    const tempo = (options && typeof options.tempo === "number" && options.tempo >= 40 && options.tempo <= 200) ? Math.round(options.tempo) : 96;
+
+    const formula = SCALE_FORMULAS[scaleType] || SCALE_FORMULAS.major;
+    const rootSemi = NOTE_OFFSETS[root];
+    const useFlat = root.includes("b") || ["F", "Bb", "Eb", "Ab", "Db", "Gb"].includes(root);
+
+    // Choose safe starting octaves guaranteed to stay within 49-key range (C2=36 .. C6=84)
+    const rhStartOct = (octaves === 2 && rootSemi > 0) ? 3 : 4;
+    const lhStartOct = (octaves === 2) ? 2 : 3;
+
+    function buildMultiOctaveNotes(startOct, isLH) {
+      const oct1 = generateScale(root, scaleType, startOct);
+      if (!oct1 || !oct1.notes || oct1.notes.length === 0) return [];
+      const baseLen = oct1.notes.length;
+      const result = [];
+
+      if (octaves === 1) {
+        oct1.notes.forEach(n => {
+          result.push({
+            ...n,
+            playablePitch: toPlayableScalePitch(n.pitch, n.midi, useFlat)
+          });
+        });
+      } else {
+        const oct2 = generateScale(root, scaleType, startOct + 1);
+        // First octave degrees 0..baseLen-2
+        for (let i = 0; i < baseLen - 1; i++) {
+          const n = oct1.notes[i];
+          result.push({
+            ...n,
+            playablePitch: toPlayableScalePitch(n.pitch, n.midi, useFlat)
+          });
+        }
+        // Second octave degrees 0..baseLen-1 (smooth conservatory turnaround)
+        for (let i = 0; i < baseLen; i++) {
+          const n = oct2.notes[i];
+          let lhF = n.lhFinger;
+          if (isLH && i === 0 && oct1.notes[0].lhFinger === 5 && oct1.notes[baseLen - 1].lhFinger === 1) {
+            lhF = 1;
+          }
+          result.push({
+            ...n,
+            lhFinger: lhF,
+            playablePitch: toPlayableScalePitch(n.pitch, n.midi, useFlat)
+          });
+        }
+      }
+      return result;
+    }
+
+    const rhAsc = buildMultiOctaveNotes(rhStartOct, false);
+    const lhAsc = buildMultiOctaveNotes(lhStartOct, true);
+
+    // Build extended ascending pitch pool for consonant diatonic 3rds dyads
+    const rhExtOct = generateScale(root, scaleType, rhStartOct + octaves);
+    const rhDyadPool = [
+      ...rhAsc.map(n => ({ midi: n.midi, pitch: n.playablePitch })),
+      ...(rhExtOct ? rhExtOct.notes.slice(1).map(n => ({ midi: n.midi, pitch: toPlayableScalePitch(n.pitch, n.midi, useFlat) })) : [])
+    ];
+
+    function applyDirection(arr) {
+      if (direction === "asc") return [...arr];
+      if (direction === "desc") return [...arr].reverse();
+      return [...arr, ...[...arr].reverse().slice(1)];
+    }
+
+    const rhSeq = applyDirection(rhAsc);
+    const lhSeq = applyDirection(lhAsc);
+
+    // Pack N notes into exact 4/4 measures where all leading notes are quarter notes (:1)
+    // and the final tonic note rings out for 1, 2, 3, or 4 beats to complete the final bar cleanly.
+    const totalNotes = rhSeq.length;
+    const remBeforeLast = (totalNotes - 1) % 4;
+    const lastBeats = 4 - remBeforeLast; // Guaranteed in {1, 2, 3, 4}
+
+    const rhMeasures = [];
+    const rhFMeasures = [];
+    const lhMeasures = [];
+    const lhFMeasures = [];
+    const dyadMeasures = [];
+    const dyadFMeasures = [];
+    const lyricMeasures = [];
+
+    let curRh = [], curRhF = [], curLh = [], curLhF = [], curDyad = [], curDyadF = [], curLyr = [];
+    let barBeats = 0;
+
+    for (let i = 0; i < totalNotes; i++) {
+      const isLast = (i === totalNotes - 1);
+      const beats = isLast ? lastBeats : 1;
+      const rn = rhSeq[i];
+      const ln = lhSeq[i] || rn;
+
+      // RH token & fingering
+      curRh.push(`${rn.playablePitch}:${beats}`);
+      curRhF.push(String(rn.rhFinger || 1));
+
+      // LH parallel token & fingering (used for both_parallel and lh_only)
+      curLh.push(`${ln.playablePitch}:${beats}`);
+      curLhF.push(String(ln.lhFinger || 5));
+
+      // Consonant scale-diatonic dyad (>= 3 semitones apart, <= C6=84, >= C2=36)
+      const poolIdx = rhDyadPool.findIndex(p => p.midi === rn.midi);
+      let partner = null;
+      if (poolIdx !== -1) {
+        for (let stepOffset = 2; stepOffset <= 4; stepOffset++) {
+          const cand = rhDyadPool[poolIdx + stepOffset];
+          if (cand && cand.midi <= 84 && (cand.midi - rn.midi) >= 3 && (cand.midi - rn.midi) <= 9) {
+            partner = cand;
+            break;
+          }
+        }
+        if (!partner) {
+          for (let stepOffset = 2; stepOffset <= 4; stepOffset++) {
+            const cand = rhDyadPool[poolIdx - stepOffset];
+            if (cand && cand.midi >= 36 && (rn.midi - cand.midi) >= 3 && (rn.midi - cand.midi) <= 9) {
+              partner = cand;
+              break;
+            }
+          }
+        }
+      }
+      if (!partner) {
+        const fallbackMidi = (rn.midi + 4 <= 84) ? rn.midi + 4 : rn.midi - 5;
+        partner = { midi: fallbackMidi, pitch: midiToPitch(fallbackMidi, useFlat) };
+      }
+      const lowP = partner.midi < rn.midi ? partner.pitch : rn.playablePitch;
+      const highP = partner.midi < rn.midi ? rn.playablePitch : partner.pitch;
+      const spread = Math.abs(partner.midi - rn.midi);
+      curDyad.push(`${lowP}+${highP}:${beats}`);
+      curDyadF.push(spread >= 7 ? "1+5" : "1+3");
+
+      // Solfege / scale degree lyric marker
+      const cleanSolfege = (rn.solfege || "").split("/")[0] || rn.degree || "Do";
+      const degTag = rn.degree ? `(${rn.degree})` : "";
+      curLyr.push(`${cleanSolfege}${degTag}`);
+
+      barBeats += beats;
+      if (barBeats >= 4 || isLast) {
+        rhMeasures.push(curRh.join(" "));
+        rhFMeasures.push(curRhF.join(" "));
+        lhMeasures.push(curLh.join(" "));
+        lhFMeasures.push(curLhF.join(" "));
+        dyadMeasures.push(curDyad.join(" "));
+        dyadFMeasures.push(curDyadF.join(" "));
+        lyricMeasures.push(curLyr.join(" "));
+        curRh = []; curRhF = []; curLh = []; curLhF = []; curDyad = []; curDyadF = []; curLyr = [];
+        barBeats = 0;
+      }
+    }
+
+    // For rh_bass / rh_only, build harmonic bass root whole-note accompaniment per measure
+    let finalLhStr = lhMeasures.join(" | ");
+    let finalLhFStr = lhFMeasures.join(" | ");
+    if (handMode === "rh_bass" || handMode === "rh_only") {
+      const mCount = rhMeasures.length;
+      const tonicMidi = lhAsc[0] ? lhAsc[0].midi : (48 + rootSemi);
+      const safeDomMidi = (tonicMidi - 5 >= 36) ? (tonicMidi - 5) : (tonicMidi + 7);
+      const tonicPitch = toPlayableScalePitch(lhAsc[0] ? lhAsc[0].pitch : null, tonicMidi, useFlat);
+      const domPitch = midiToPitch(safeDomMidi, useFlat);
+      const bassM = [];
+      const bassFM = [];
+      for (let m = 0; m < mCount; m++) {
+        const useDom = (m > 0 && m < mCount - 1 && m % 2 === 1);
+        bassM.push(`${useDom ? domPitch : tonicPitch}:4`);
+        bassFM.push(useDom ? "1" : "5");
+      }
+      finalLhStr = bassM.join(" | ");
+      finalLhFStr = bassFM.join(" | ");
+    }
+
+    const dirLabel = direction === "asc" ? "Ascending" : (direction === "desc" ? "Descending" : "Asc & Desc");
+    const octLabel = octaves === 2 ? "2-Octave" : "1-Octave";
+    const handLabel = handMode === "rh_bass" ? "RH + Bass" : (handMode === "rh_only" ? "RH Focus" : (handMode === "lh_only" ? "LH Focus" : "Both Hands"));
+    const safeRootId = root.toLowerCase().replace("#", "sharp").replace("b", "flat");
+    const generatedId = options.id || `scale-${safeRootId}-${scaleType.replace(/_/g, "-")}-${octaves}oct-${direction}-${handMode}`;
+    const generatedTitle = options.title || `${root} ${formula.name} Scale (${octLabel} ${dirLabel})`;
+
+    // Build thumb-tuck coaching tip
+    const rhTucks = rhAsc.filter(n => n.rhTransition);
+    const tuckHint = rhTucks.length > 0
+      ? `Key transition: ${rhTucks[0].rhTransition} onto ${rhTucks[0].playablePitch}.`
+      : "Keep wrists loose and fingers curved evenly across every key.";
+
+    return {
+      id: generatedId,
+      title: generatedTitle,
+      instrument: "grand_piano",
+      category: "Scales",
+      tempo,
+      timeSig: "4/4",
+      rh: rhMeasures.join(" | "),
+      rhF: rhFMeasures.join(" | "),
+      lh: finalLhStr,
+      lhF: finalLhFStr,
+      dyads: dyadMeasures.join(" | "),
+      dyadsF: dyadFMeasures.join(" | "),
+      tip: `${root} ${formula.name} (${formula.stepFormula}) — ${octLabel} ${dirLabel} (${handLabel}). ${tuckHint}`,
+      lyrics: lyricMeasures.join(" | "),
+      isGeneratedScale: Boolean(options.isGeneratedScale),
+      scaleMeta: {
+        root,
+        scaleType,
+        octaves,
+        direction,
+        handMode
+      }
+    };
+  }
+
   function generateChord(rootPitch, chordType = "major", octave = 4, inversion = 0) {
     const rootSemi = NOTE_OFFSETS[rootPitch];
     if (rootSemi === undefined) return null;
@@ -1782,13 +2003,20 @@
       return {
         fitsExact: true,
         fitsSpan: true,
+        fitsKeyboard: true,
+        fitsSingleOctaveShift: false,
+        fitsStaticOctaveShift: false,
+        singleOctaveShift: 0,
+        singleOctaveDirection: null,
+        octaveShiftSemitones: 0,
         status: "fits",
         statusMessage: "Fits keyboard",
         notesBelow: 0,
         notesAbove: 0,
         shiftNeeded: 0,
         range,
-        recommendedPreset: "37"
+        recommendedPreset: "37",
+        recommendedPresetName: "37 Keys"
       };
     }
 
@@ -1806,15 +2034,58 @@
       }
     }
 
+    // Single octave button press (+1 Oct or -1 Oct) compatibility:
+    // 1. Static ±1 octave shift: pressing Oct+ or Oct- once fits the ENTIRE song inside the shifted keyboard.
+    // 2. Single-direction ±1 octave reach: out-of-range notes lie strictly on one side within 1..12 semitones,
+    //    so a single Oct+ or Oct- button press puts every note in reach.
+    const maxStartMidi = 108 - keyCount + 1;
+    const canShiftOctUp = (startMidi + 12 <= maxStartMidi);
+    const canShiftOctDown = (startMidi - 12 >= 21);
+
+    let singleOctaveShift = 0;
+    let fitsStaticOctaveShift = false;
+    if (!fitsExact) {
+      const fitsStaticUp = canShiftOctUp && (range.minMidi >= startMidi + 12 && range.maxMidi <= endMidi + 12);
+      const fitsStaticDown = canShiftOctDown && (range.minMidi >= startMidi - 12 && range.maxMidi <= endMidi - 12);
+
+      if (fitsStaticUp) {
+        singleOctaveShift = 1;
+        fitsStaticOctaveShift = true;
+      } else if (fitsStaticDown) {
+        singleOctaveShift = -1;
+        fitsStaticOctaveShift = true;
+      } else if (notesAbove > 0 && notesAbove <= 12 && notesBelow === 0 && canShiftOctUp) {
+        singleOctaveShift = 1;
+        fitsStaticOctaveShift = false;
+      } else if (notesBelow > 0 && notesBelow <= 12 && notesAbove === 0 && canShiftOctDown) {
+        singleOctaveShift = -1;
+        fitsStaticOctaveShift = false;
+      } else {
+        singleOctaveShift = null;
+      }
+    }
+
+    const fitsSingleOctaveShift = (singleOctaveShift === 1 || singleOctaveShift === -1);
+    const singleOctaveDirection = singleOctaveShift === 1 ? "+1 Oct" : (singleOctaveShift === -1 ? "-1 Oct" : null);
+    const octaveShiftSemitones = fitsSingleOctaveShift ? (singleOctaveShift * 12) : 0;
+    const fitsKeyboard = fitsExact || fitsSpan;
+
     let status = "fits";
     let statusMessage = `Fits ${keyCount}-Key keyboard (${range.minPitch} – ${range.maxPitch})`;
 
     if (!fitsExact) {
       if (fitsSpan) {
         status = "shift_needed";
-        const octaves = Math.round(shiftNeeded / 12);
-        const octStr = Math.abs(octaves) >= 1 ? ` (${octaves > 0 ? '+' : ''}${octaves} oct)` : "";
-        statusMessage = `Fits with shift: ${shiftNeeded > 0 ? '+' : ''}${shiftNeeded} semitones${octStr}`;
+        if (fitsStaticOctaveShift && singleOctaveDirection) {
+          statusMessage = `Fits with single ${singleOctaveDirection} button press (${range.minPitch} – ${range.maxPitch})`;
+        } else {
+          const octaves = Math.round(shiftNeeded / 12);
+          const octStr = Math.abs(octaves) >= 1 ? ` (${octaves > 0 ? '+' : ''}${octaves} oct)` : "";
+          statusMessage = `Fits with shift: ${shiftNeeded > 0 ? '+' : ''}${shiftNeeded} semitones${octStr}`;
+        }
+      } else if (fitsSingleOctaveShift && singleOctaveDirection) {
+        status = "exceeds";
+        statusMessage = `Needs ${range.span} keys (${range.minPitch} – ${range.maxPitch}) — reachable with single ${singleOctaveDirection} press`;
       } else {
         status = "exceeds";
         statusMessage = `Exceeds ${keyCount}-Key keyboard: needs ${range.span} keys (${range.minPitch} – ${range.maxPitch})`;
@@ -1824,6 +2095,12 @@
     return {
       fitsExact,
       fitsSpan,
+      fitsKeyboard,
+      fitsSingleOctaveShift,
+      fitsStaticOctaveShift,
+      singleOctaveShift,
+      singleOctaveDirection,
+      octaveShiftSemitones,
       status,
       statusMessage,
       notesBelow,
@@ -3565,9 +3842,14 @@
 
     let tonic = "C";
     let isMinor = false;
+    let customScaleType = null;
     const keyAccs = detectKeyAccidentals(song);
 
-    if (song.id === "canon-in-d") {
+    if (song.scaleMeta && song.scaleMeta.root && NOTE_OFFSETS[song.scaleMeta.root] !== undefined) {
+      tonic = song.scaleMeta.root;
+      customScaleType = SCALE_FORMULAS[song.scaleMeta.scaleType] ? song.scaleMeta.scaleType : null;
+      isMinor = ["natural_minor", "harmonic_minor", "minor_pentatonic", "blues", "dorian"].includes(song.scaleMeta.scaleType);
+    } else if (song.id === "canon-in-d") {
       tonic = "D";
     } else if (song.id === "bach-minuet-g" || song.id === "amazing-grace") {
       tonic = "G";
@@ -3607,8 +3889,9 @@
       else if (keyAccs["F"] === "#" && keyAccs["C"] === "#") tonic = "D";
     }
 
-    const scaleType = isMinor ? "natural_minor" : "major";
-    const keyLabel = `${tonic} ${isMinor ? "Minor" : "Major"}`;
+    const scaleType = customScaleType || (isMinor ? "natural_minor" : "major");
+    const formulaName = (customScaleType && SCALE_FORMULAS[customScaleType]) ? SCALE_FORMULAS[customScaleType].name : (isMinor ? "Minor" : "Major");
+    const keyLabel = customScaleType ? `${tonic} ${formulaName}` : `${tonic} ${isMinor ? "Minor" : "Major"}`;
     const keySigInfo = getKeySignatureStaffInfo(isMinor ? `${tonic}m` : tonic);
     const scaleObj = generateScale(tonic, scaleType, 4);
     const warmupPitches = scaleObj ? scaleObj.notes.slice(0, 5).map(n => n.pitch) : ["C4", "D4", "E4", "F4", "G4"];
@@ -4693,6 +4976,7 @@
     areEnharmonicEquivalent,
     generateScale,
     getScalePedagogyInfo,
+    buildScalePracticeSong,
     generateChord,
     getChordConstructionRecipe,
     generateDiatonicChordFamily,
