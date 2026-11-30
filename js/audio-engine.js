@@ -15,11 +15,48 @@ function getVoiceAudioDestination(voiceRole = "center") {
   return masterGainNode || audioCtx.destination;
 }
 
+function smoothReleaseGainParam(gainParam, now, releaseSec = 0.03) {
+  if (!gainParam) return;
+  const rel = Math.max(0.015, releaseSec || 0.03);
+  const timeConst = Math.max(0.004, rel / 5);
+  try {
+    if (typeof gainParam.cancelAndHoldAtTime === "function") {
+      gainParam.cancelAndHoldAtTime(now);
+    } else {
+      const curG = Math.max(0.0001, Math.min(1.0, typeof gainParam.value === "number" ? gainParam.value : 0.0001));
+      gainParam.cancelScheduledValues(now);
+      gainParam.setValueAtTime(curG, now);
+    }
+    gainParam.setTargetAtTime(0, now, timeConst);
+  } catch (e) {}
+}
+
+function cleanupSynthVoiceNodes(voice) {
+  if (!voice || voice._cleanedUp) return;
+  voice._cleanedUp = true;
+  try {
+    if (Array.isArray(voice.oscillators)) {
+      voice.oscillators.forEach(osc => {
+        try { osc.disconnect(); } catch (e) {}
+      });
+    }
+    if (voice.lfoNode) { try { voice.lfoNode.disconnect(); } catch (e) {} }
+    if (voice.filter) { try { voice.filter.disconnect(); } catch (e) {} }
+    if (voice.gain) { try { voice.gain.disconnect(); } catch (e) {} }
+    if (Array.isArray(voice.extraNodes)) {
+      voice.extraNodes.forEach(n => {
+        try { n.disconnect(); } catch (e) {}
+      });
+    }
+  } catch (e) {}
+}
+
 function setupWebAudioChannelRouter() {
   if (!audioCtx || !masterGainNode) return;
   try {
     // Disconnect previous router nodes if rebuilding
     try { masterGainNode.disconnect(); } catch (e) {}
+    if (masterLimiterNode) { try { masterLimiterNode.disconnect(); } catch (e) {} }
     if (masterChannelSplitter) { try { masterChannelSplitter.disconnect(); } catch (e) {} }
     if (audioChannelMerger) { try { audioChannelMerger.disconnect(); } catch (e) {} }
     channelRouteNodes.forEach(pair => {
@@ -51,6 +88,22 @@ function setupWebAudioChannelRouter() {
       masterGainNode.channelInterpretation = "speakers";
     } catch (e) {}
 
+    // Transparent master safety limiter prevents digital clipping pops when playing fast polyphonic passages
+    if (!masterLimiterNode && typeof audioCtx.createDynamicsCompressor === "function") {
+      masterLimiterNode = audioCtx.createDynamicsCompressor();
+      const tNow = audioCtx.currentTime;
+      masterLimiterNode.threshold.setValueAtTime(-6, tNow);
+      masterLimiterNode.knee.setValueAtTime(12, tNow);
+      masterLimiterNode.ratio.setValueAtTime(12, tNow);
+      masterLimiterNode.attack.setValueAtTime(0.002, tNow);
+      masterLimiterNode.release.setValueAtTime(0.08, tNow);
+    }
+
+    const postMasterNode = masterLimiterNode || masterGainNode;
+    if (masterLimiterNode) {
+      masterGainNode.connect(masterLimiterNode);
+    }
+
     // Create Left-Hand and Right-Hand stereo panner buses feeding masterGainNode
     if (!lhVoiceBus && typeof audioCtx.createStereoPanner === "function") {
       lhVoiceBus = audioCtx.createStereoPanner();
@@ -71,7 +124,7 @@ function setupWebAudioChannelRouter() {
     if (typeof audioCtx.createChannelSplitter === "function" && typeof audioCtx.createChannelMerger === "function") {
       masterChannelSplitter = audioCtx.createChannelSplitter(2);
       audioChannelMerger = audioCtx.createChannelMerger(targetMergerChannels);
-      masterGainNode.connect(masterChannelSplitter);
+      postMasterNode.connect(masterChannelSplitter);
 
       for (let ch = 0; ch < targetMergerChannels; ch++) {
         const leftGain = audioCtx.createGain();
@@ -89,7 +142,7 @@ function setupWebAudioChannelRouter() {
       audioChannelMerger.connect(finalDest);
     } else {
       const finalDest = (isUsingMediaStreamBridge && mediaStreamDestNode) ? mediaStreamDestNode : audioCtx.destination;
-      masterGainNode.connect(finalDest);
+      postMasterNode.connect(finalDest);
     }
 
     applyAudioChannelGainsMatrix();
@@ -291,18 +344,15 @@ function setMasterVolume(val) {
   const effectiveVol = isMasterMuted ? 0 : currentMasterVolume;
   const volScale = Math.pow(effectiveVol, 2);
   if (masterGainNode && audioCtx) {
-    masterGainNode.gain.cancelScheduledValues(0);
-    masterGainNode.gain.setValueAtTime(volScale, audioCtx.currentTime);
-    masterGainNode.gain.value = volScale;
-  }
-  // Dynamically update any active held notes in real time
-  liveOscillators.forEach(voice => {
-    if (voice.gain && voice.gain.gain) {
-      voice.gain.gain.cancelScheduledValues(0);
-      voice.gain.gain.setValueAtTime(0.2 * volScale, audioCtx.currentTime);
-      voice.gain.gain.value = 0.2 * volScale;
+    const t = audioCtx.currentTime;
+    if (typeof masterGainNode.gain.cancelAndHoldAtTime === "function") {
+      masterGainNode.gain.cancelAndHoldAtTime(t);
+    } else {
+      masterGainNode.gain.cancelScheduledValues(t);
+      masterGainNode.gain.setValueAtTime(masterGainNode.gain.value, t);
     }
-  });
+    masterGainNode.gain.setTargetAtTime(volScale, t, 0.006);
+  }
   updateVolumeUI();
   try {
     localStorage.setItem("piano_master_volume", currentMasterVolume.toString());
@@ -321,17 +371,15 @@ function toggleMasterMute() {
   const effectiveVol = isMasterMuted ? 0 : currentMasterVolume;
   const volScale = Math.pow(effectiveVol, 2);
   if (masterGainNode && audioCtx) {
-    masterGainNode.gain.cancelScheduledValues(0);
-    masterGainNode.gain.setValueAtTime(volScale, audioCtx.currentTime);
-    masterGainNode.gain.value = volScale;
-  }
-  liveOscillators.forEach(voice => {
-    if (voice.gain && voice.gain.gain) {
-      voice.gain.gain.cancelScheduledValues(0);
-      voice.gain.gain.setValueAtTime(0.2 * volScale, audioCtx.currentTime);
-      voice.gain.gain.value = 0.2 * volScale;
+    const t = audioCtx.currentTime;
+    if (typeof masterGainNode.gain.cancelAndHoldAtTime === "function") {
+      masterGainNode.gain.cancelAndHoldAtTime(t);
+    } else {
+      masterGainNode.gain.cancelScheduledValues(t);
+      masterGainNode.gain.setValueAtTime(masterGainNode.gain.value, t);
     }
-  });
+    masterGainNode.gain.setTargetAtTime(volScale, t, 0.006);
+  }
   updateVolumeUI();
 }
 
@@ -746,12 +794,12 @@ function synthesizeTimbre(freq, duration = 0.35, velocity = 90, voiceRole = "rh"
 
   initAudio();
   if (typeof audioCtx === "undefined" || !audioCtx) return null;
-  const now = audioCtx.currentTime;
+  const now = audioCtx.currentTime + 0.003;
   const instId = instrumentOverride || getActiveSynthInstrument();
   const instParams = (window.MusicTheory && window.MusicTheory.getInstrumentParameters)
     ? window.MusicTheory.getInstrumentParameters(instId)
     : {
-        attackSec: 0.005,
+        attackSec: 0.008,
         decaySec: 2.5,
         sustainLevel: 0.45,
         releaseSec: 0.28,
@@ -770,6 +818,7 @@ function synthesizeTimbre(freq, duration = 0.35, velocity = 90, voiceRole = "rh"
     : (masterGainNode || audioCtx.destination);
 
   const voiceGain = audioCtx.createGain();
+  voiceGain.gain.value = 0;
   voiceGain.connect(destNode);
 
   const filter = audioCtx.createBiquadFilter();
@@ -1124,29 +1173,31 @@ function synthesizeTimbre(freq, duration = 0.35, velocity = 90, voiceRole = "rh"
     }
   }
 
-  const attackSec = instParams.attackSec || 0.005;
+  const attackSec = Math.max(0.008, instParams.attackSec || 0.008);
   const decaySec = instParams.decaySec || 2.2;
   const releaseSec = instParams.releaseSec || 0.25;
 
   if (!isLive) {
-    // One-shot scheduled note playback
-    voiceGain.gain.setValueAtTime(0.0001, now);
+    // One-shot scheduled note playback (starts & ends at true 0.0 to eliminate clicks)
+    const endTime = now + dur + releaseSec;
+    voiceGain.gain.setValueAtTime(0, now);
     voiceGain.gain.linearRampToValueAtTime(peakGain, now + attackSec);
     const midTime = now + attackSec + Math.max(0.04, (dur - attackSec) * 0.5);
     voiceGain.gain.exponentialRampToValueAtTime(Math.max(0.0001, sustainGain), midTime);
-    voiceGain.gain.exponentialRampToValueAtTime(0.0001, now + dur + releaseSec);
+    voiceGain.gain.exponentialRampToValueAtTime(0.0001, endTime);
+    voiceGain.gain.linearRampToValueAtTime(0, endTime + 0.012);
 
     oscillators.forEach(osc => {
       osc.start(now);
-      osc.stop(now + dur + releaseSec + 0.03);
+      osc.stop(endTime + 0.025);
     });
     if (lfoNode) {
       lfoNode.start(now);
-      try { lfoNode.stop(now + dur + releaseSec + 0.03); } catch (e) {}
+      try { lfoNode.stop(endTime + 0.025); } catch (e) {}
     }
   } else {
-    // Live keyboard / MIDI performance
-    voiceGain.gain.setValueAtTime(0.0001, now);
+    // Live keyboard / MIDI performance (starts at true 0.0 with anti-click attack ramp)
+    voiceGain.gain.setValueAtTime(0, now);
     voiceGain.gain.linearRampToValueAtTime(peakGain, now + attackSec);
     voiceGain.gain.exponentialRampToValueAtTime(Math.max(0.0001, sustainGain), now + attackSec + 0.35);
     if (decaySec > 0 && decaySec < 8) {
@@ -1165,16 +1216,18 @@ function synthesizeTimbre(freq, duration = 0.35, velocity = 90, voiceRole = "rh"
     lfoNode,
     voiceRole,
     instId,
-    releaseSec
+    releaseSec,
+    startTime: now
   };
 
+  if (oscillators[0]) {
+    oscillators[0].onended = () => {
+      activePreviewVoices.delete(voiceHandle);
+      cleanupSynthVoiceNodes(voiceHandle);
+    };
+  }
   if (!isLive) {
     activePreviewVoices.add(voiceHandle);
-    if (oscillators[0]) {
-      oscillators[0].onended = () => {
-        activePreviewVoices.delete(voiceHandle);
-      };
-    }
   }
 
   return voiceHandle;
@@ -1193,18 +1246,16 @@ function stopAllPreviewVoices() {
   activePreviewVoices.forEach(voice => {
     try {
       if (voice.gain && voice.gain.gain) {
-        voice.gain.gain.cancelScheduledValues(now);
-        const curG = Math.max(0.0001, voice.gain.gain.value || 0.05);
-        voice.gain.gain.setValueAtTime(curG, now);
-        voice.gain.gain.exponentialRampToValueAtTime(0.0001, now + rel);
+        smoothReleaseGainParam(voice.gain.gain, now, rel);
       }
+      const stopAt = Math.max(now, voice.startTime || now) + rel * 1.4 + 0.04;
       if (Array.isArray(voice.oscillators)) {
         voice.oscillators.forEach(osc => {
-          try { osc.stop(now + rel + 0.015); } catch (e) {}
+          try { osc.stop(stopAt); } catch (e) {}
         });
       }
       if (voice.lfoNode) {
-        try { voice.lfoNode.stop(now + rel + 0.015); } catch (e) {}
+        try { voice.lfoNode.stop(stopAt); } catch (e) {}
       }
     } catch (e) {}
   });
@@ -1328,24 +1379,22 @@ function stopLiveTone(noteNumber, forceImmediate = false) {
   const voice = liveOscillators.get(noteNumber);
   if (!voice) return;
   const now = audioCtx.currentTime;
-  const rel = forceImmediate ? 0.03 : Math.min(0.5, voice.releaseSec || 0.2);
+  const rel = forceImmediate ? 0.025 : Math.min(0.5, voice.releaseSec || 0.2);
 
   if (voice.gain && voice.gain.gain) {
-    voice.gain.gain.cancelScheduledValues(now);
-    const curG = Math.max(0.0001, voice.gain.gain.value || 0.05);
-    voice.gain.gain.setValueAtTime(curG, now);
-    voice.gain.gain.exponentialRampToValueAtTime(0.0001, now + rel);
+    smoothReleaseGainParam(voice.gain.gain, now, rel);
   }
+  const stopAt = Math.max(now, voice.startTime || now) + rel * 1.4 + 0.04;
   if (Array.isArray(voice.oscillators)) {
     voice.oscillators.forEach(osc => {
-      try { osc.stop(now + rel + 0.02); } catch (e) {}
+      try { osc.stop(stopAt); } catch (e) {}
     });
   } else if (voice.osc) {
-    try { voice.osc.stop(now + rel + 0.02); } catch (e) {}
-    if (voice.osc2) try { voice.osc2.stop(now + rel + 0.02); } catch (e) {}
+    try { voice.osc.stop(stopAt); } catch (e) {}
+    if (voice.osc2) try { voice.osc2.stop(stopAt); } catch (e) {}
   }
   if (voice.lfoNode) {
-    try { voice.lfoNode.stop(now + rel + 0.02); } catch (e) {}
+    try { voice.lfoNode.stop(stopAt); } catch (e) {}
   }
   liveOscillators.delete(noteNumber);
 }

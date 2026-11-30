@@ -24,7 +24,8 @@ const chordFxState = {
   padVoices: [],
   arpTimerId: null,
   arpStepIdx: 0,
-  cascadeTimers: []
+  cascadeTimers: [],
+  audioDebounceTimer: null
 };
 
 function initChordOctaveFx() {
@@ -118,6 +119,10 @@ function clearChordFxVisuals() {
 }
 
 function stopChordFxAudio() {
+  if (chordFxState.audioDebounceTimer) {
+    clearTimeout(chordFxState.audioDebounceTimer);
+    chordFxState.audioDebounceTimer = null;
+  }
   if (chordFxState.arpTimerId) {
     clearInterval(chordFxState.arpTimerId);
     chordFxState.arpTimerId = null;
@@ -131,17 +136,23 @@ function stopChordFxAudio() {
 
   if (chordFxState.padVoices.length > 0) {
     const now = (typeof audioCtx !== "undefined" && audioCtx) ? audioCtx.currentTime : 0;
-    const rel = 0.16;
+    const rel = 0.14;
     chordFxState.padVoices.forEach(v => {
       try {
         if (v.gain && v.gain.gain && audioCtx) {
-          v.gain.gain.cancelScheduledValues(now);
-          const cur = Math.max(0.0001, v.gain.gain.value || 0.01);
-          v.gain.gain.setValueAtTime(cur, now);
-          v.gain.gain.exponentialRampToValueAtTime(0.0001, now + rel);
+          if (typeof smoothReleaseGainParam === "function") {
+            smoothReleaseGainParam(v.gain.gain, now, rel);
+          } else if (typeof v.gain.gain.cancelAndHoldAtTime === "function") {
+            v.gain.gain.cancelAndHoldAtTime(now);
+            v.gain.gain.setTargetAtTime(0, now, rel / 5);
+          } else {
+            v.gain.gain.cancelScheduledValues(now);
+            v.gain.gain.setTargetAtTime(0, now, rel / 5);
+          }
         }
         if (v.osc) {
-          try { v.osc.stop(now + rel + 0.03); } catch (e) {}
+          const stopAt = Math.max(now, v.startTime || now) + rel * 1.4 + 0.04;
+          try { v.osc.stop(stopAt); } catch (e) {}
         }
       } catch (e) {}
     });
@@ -159,36 +170,45 @@ function spawnChordFxPadOsc(freq, targetGain, panValue = 0, waveType = "triangle
     try { audioCtx.resume(); } catch (e) {}
   }
 
-  const now = audioCtx.currentTime;
+  const t0 = audioCtx.currentTime + 0.004;
   const osc = audioCtx.createOscillator();
   const filter = audioCtx.createBiquadFilter();
   const gain = audioCtx.createGain();
+  gain.gain.value = 0;
 
   osc.type = waveType;
-  osc.frequency.setValueAtTime(freq, now);
-  if (detuneCents !== 0) osc.detune.setValueAtTime(detuneCents, now);
+  osc.frequency.setValueAtTime(freq, t0);
+  if (detuneCents !== 0) osc.detune.setValueAtTime(detuneCents, t0);
 
   filter.type = "lowpass";
-  filter.frequency.setValueAtTime(Math.min(3600, Math.max(900, freq * 3.5)), now);
-  filter.Q.setValueAtTime(0.7, now);
+  filter.frequency.setValueAtTime(Math.min(3600, Math.max(900, freq * 3.5)), t0);
+  filter.Q.setValueAtTime(0.7, t0);
 
-  gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.exponentialRampToValueAtTime(Math.max(0.0005, targetGain), now + attackSec);
+  gain.gain.setValueAtTime(0, t0);
+  gain.gain.linearRampToValueAtTime(Math.max(0.0005, targetGain), t0 + Math.max(0.02, attackSec));
 
   osc.connect(filter);
   filter.connect(gain);
 
+  let panner = null;
   if (typeof audioCtx.createStereoPanner === "function") {
-    const panner = audioCtx.createStereoPanner();
-    panner.pan.setValueAtTime(Math.max(-1, Math.min(1, panValue)), now);
+    panner = audioCtx.createStereoPanner();
+    panner.pan.setValueAtTime(Math.max(-1, Math.min(1, panValue)), t0);
     gain.connect(panner);
     panner.connect(masterGainNode);
   } else {
     gain.connect(masterGainNode);
   }
 
-  osc.start(now);
-  const voice = { osc, filter, gain };
+  osc.onended = () => {
+    try { osc.disconnect(); } catch (e) {}
+    try { filter.disconnect(); } catch (e) {}
+    try { gain.disconnect(); } catch (e) {}
+    if (panner) { try { panner.disconnect(); } catch (e) {} }
+  };
+
+  osc.start(t0);
+  const voice = { osc, filter, gain, panner, startTime: t0 };
   chordFxState.padVoices.push(voice);
   return voice;
 }
@@ -362,6 +382,19 @@ function applyChordAndOctaveAudioFx(voicing) {
   if (sig === chordFxState.lastSignature) return;
 
   stopChordFxAudio();
+
+  // Short 70ms settle debounce prevents fast single-note legato runs (e.g. rapid C-D-E-F-G)
+  // from spawning & immediately tearing down chord FX pad oscillators on brief finger overlap.
+  chordFxState.audioDebounceTimer = setTimeout(() => {
+    chordFxState.audioDebounceTimer = null;
+    if (!chordFxState.enabled || !chordFxState.currentVoicing || !chordFxState.currentVoicing.isPolyphonic) return;
+    const liveSig = `${chordFxState.currentVoicing.notes.map(n => n.num).join(",")}|${chordFxState.chordMode}|${chordFxState.octaveMode}`;
+    if (liveSig !== sig) return;
+    startChordAndOctaveAudioFxNow(voicing, sig);
+  }, 70);
+}
+
+function startChordAndOctaveAudioFxNow(voicing, sig) {
   chordFxState.lastSignature = sig;
 
   const spread = voicing.fxPlan.stereoSpread || 0.4;

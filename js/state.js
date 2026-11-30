@@ -187,6 +187,7 @@ function updateActiveChordRecognizer() {
 // Audio & State
 let audioCtx = null;
 let masterGainNode = null;
+let masterLimiterNode = null;
 let currentMasterVolume = 0.8;
 let isMasterMuted = false;
 let preMuteVolume = 0.8;
