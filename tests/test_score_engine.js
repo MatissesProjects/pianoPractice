@@ -3907,6 +3907,144 @@ const {
   console.log("✔ Test 46: 🕹️ Milestone 48 Extensible Piano Arcade Host & Separate Drop-In Game Plugins passed");
 }
 
+// ==========================================
+// TEST 47: 🔊 Milestone 49 Synthesizer Anti-Pop / Anti-Clipping Hardening (Fast Polyphonic Runs)
+// ==========================================
+{
+  const vm = require("vm");
+  const sources = loadProjectSources();
+  const audioSrc = sources.scripts["js/audio-engine.js"];
+  const chordFxSrc = sources.scripts["js/chord-fx.js"];
+
+  // 47.1 Structural Anti-Pop & Limiter Verification
+  assert.ok(audioSrc.includes("function smoothReleaseGainParam("), "audio-engine.js must define smoothReleaseGainParam()");
+  assert.ok(audioSrc.includes("cancelAndHoldAtTime"), "smoothReleaseGainParam must use cancelAndHoldAtTime() to prevent release gain snaps");
+  assert.ok(audioSrc.includes("setTargetAtTime(0, now, timeConst)"), "smoothReleaseGainParam must decay smoothly to 0 via setTargetAtTime()");
+  assert.ok(audioSrc.includes("createDynamicsCompressor"), "setupWebAudioChannelRouter must insert a DynamicsCompressorNode master safety limiter");
+  assert.ok(audioSrc.includes("voiceGain.gain.value = 0;"), "synthesizeTimbre must initialize voiceGain.gain.value = 0 (never default 1.0)");
+  assert.ok(audioSrc.includes("function cleanupSynthVoiceNodes("), "audio-engine.js must disconnect finished oscillator/filter/gain nodes");
+  assert.ok(chordFxSrc.includes("audioDebounceTimer"), "chord-fx.js must debounce brief legato overlaps during fast single-note runs");
+  assert.ok(chordFxSrc.includes("gain.gain.value = 0;"), "spawnChordFxPadOsc must initialize gain.gain.value = 0");
+  assert.ok(chordFxSrc.includes("smoothReleaseGainParam("), "stopChordFxAudio must fade pad voices via smoothReleaseGainParam()");
+
+  // 47.2 Simulated Rapid C4-D4-E4-F4-G4 Legato Stress Test Against Mock Web Audio Context
+  let simTime = 1.0;
+  const paramEvents = [];
+  const makeParam = (initial = 1) => ({
+    value: initial,
+    setValueAtTime(v, t) { paramEvents.push({ op: "setValue", v, t }); },
+    linearRampToValueAtTime(v, t) { paramEvents.push({ op: "linRamp", v, t }); },
+    exponentialRampToValueAtTime(v, t) { paramEvents.push({ op: "expRamp", v, t }); },
+    cancelScheduledValues(t) { paramEvents.push({ op: "cancel", t }); },
+    cancelAndHoldAtTime(t) { paramEvents.push({ op: "cancelAndHold", t }); },
+    setTargetAtTime(v, t, tc) { paramEvents.push({ op: "setTarget", v, t, tc }); }
+  });
+
+  let compressorCreated = 0;
+  let disconnectCount = 0;
+  const mockAudioCtx = {
+    get currentTime() { return simTime; },
+    state: "running",
+    resume: () => Promise.resolve(),
+    destination: { maxChannelCount: 2 },
+    createGain: () => ({ gain: makeParam(1), connect() {}, disconnect() { disconnectCount++; } }),
+    createBiquadFilter: () => ({ type: "lowpass", frequency: makeParam(1000), Q: makeParam(1), connect() {}, disconnect() { disconnectCount++; } }),
+    createStereoPanner: () => ({ pan: makeParam(0), connect() {}, disconnect() { disconnectCount++; } }),
+    createChannelSplitter: () => ({ connect() {}, disconnect() {} }),
+    createChannelMerger: () => ({ connect() {}, disconnect() {} }),
+    createDynamicsCompressor: () => {
+      compressorCreated++;
+      return {
+        threshold: makeParam(-6), knee: makeParam(12), ratio: makeParam(12),
+        attack: makeParam(0.002), release: makeParam(0.08),
+        connect() {}, disconnect() {}
+      };
+    },
+    createOscillator: () => {
+      const osc = {
+        type: "triangle",
+        frequency: makeParam(440),
+        detune: makeParam(0),
+        onended: null,
+        connect() {},
+        disconnect() { disconnectCount++; },
+        start(t) { osc._startedAt = t; },
+        stop(t) {
+          assert.ok(t > osc._startedAt, `Oscillator stop (${t}) must always be strictly after start (${osc._startedAt})`);
+          if (osc.onended) osc.onended();
+        }
+      };
+      return osc;
+    }
+  };
+
+  const sandbox = {
+    window: null,
+    MusicTheory,
+    AudioContext: function () { return mockAudioCtx; },
+    localStorage: { getItem: () => null, setItem: () => {} },
+    document: { getElementById: () => null, querySelectorAll: () => [] },
+    setTimeout,
+    clearTimeout,
+    console,
+    Math,
+    Map,
+    Set,
+    Array,
+    Promise,
+    audioCtx: null,
+    masterGainNode: null,
+    masterLimiterNode: null,
+    lhVoiceBus: null,
+    rhVoiceBus: null,
+    masterChannelSplitter: null,
+    audioChannelMerger: null,
+    channelRouteNodes: [],
+    mediaStreamDestNode: null,
+    audioSinkBridgeElement: null,
+    isUsingMediaStreamBridge: false,
+    selectedAudioChannelMode: "stereo",
+    selectedAudioOutputId: "default",
+    currentMasterVolume: 0.8,
+    isMasterMuted: false,
+    preMuteVolume: 0.8,
+    isSustainPedalDown: false,
+    pedaledNotes: new Set(),
+    liveOscillators: new Map(),
+    activePreviewVoices: new Set(),
+    isSynthAudioEnabled: () => true,
+    getActiveSynthInstrument: () => "grand_piano"
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(audioSrc, sandbox, { filename: "js/audio-engine.js" });
+
+  // Simulate rapid C4 -> D4 -> E4 -> F4 -> G4 with 30ms legato overlaps
+  const runNotes = [60, 62, 64, 65, 67];
+  runNotes.forEach((m, idx) => {
+    sandbox.startLiveTone(m, 100);
+    simTime += 0.035;
+    if (idx > 0) {
+      sandbox.stopLiveTone(runNotes[idx - 1]);
+    }
+    simTime += 0.025;
+  });
+  sandbox.stopLiveTone(67);
+
+  assert.strictEqual(compressorCreated, 1, "Master DynamicsCompressorNode limiter must be initialized once on the audio bus");
+  const cancelHoldCount = paramEvents.filter(e => e.op === "cancelAndHold").length;
+  const rawCancelCount = paramEvents.filter(e => e.op === "cancel").length;
+  assert.strictEqual(cancelHoldCount, 5, "All 5 fast key releases must use click-free cancelAndHoldAtTime()");
+  assert.strictEqual(rawCancelCount, 0, "Zero raw cancelScheduledValues() snaps allowed during fast live key releases");
+  assert.ok(disconnectCount >= 10, "Completed voices must cleanly disconnect audio nodes onended");
+
+  // 47.3 Syntax & DOM Integrity Validation
+  assertValidProjectScripts("Test 47");
+  assertDomIdIntegrity();
+
+  console.log("✔ Test 47: 🔊 Milestone 49 Synthesizer Anti-Pop / Anti-Clipping Hardening passed");
+}
+
 console.log("=== ALL SCORE ENGINE & BASS CLEF ALIGNMENT TESTS PASSED! ===");
 
 

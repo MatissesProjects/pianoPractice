@@ -653,6 +653,16 @@
     - [x] Documented the drop-in plugin contract and copy-paste template in `GAMES_PLAN.md`.
     - [x] Added Test 25 and Test 46 (including live headless VM execution of all 4 game plugin files and dynamic 5th plugin drop-in registration) — all **71/71 automated tests passing**.
 
+- [x] **Milestone 49: Synthesizer Anti-Pop / Anti-Clipping Hardening for Fast Key Runs**
+  - [x] **Click-Free Web Audio Envelope & Release Engine (`js/audio-engine.js`, `js/state.js`)**:
+    - [x] Added `smoothReleaseGainParam()` using `cancelAndHoldAtTime(now)` + `setTargetAtTime(0, now, rel / 5)` across `stopLiveTone()`, `stopAllPreviewVoices()`, and `stopChordFxAudio()`, eliminating the Chromium gain-snap pop caused by calling `cancelScheduledValues(now)` and reading default `.gain.value = 1.0` mid-ramp.
+    - [x] Initialized `voiceGain.gain.value = 0`, added a 3ms future start lookahead (`audioCtx.currentTime + 0.003`), enforced an `>= 8ms` anti-click attack floor, ramped one-shot tails cleanly to `0.0`, and added `cleanupSynthVoiceNodes()` in `osc.onended`.
+    - [x] Inserted a transparent master `DynamicsCompressorNode` safety limiter (`masterLimiterNode`) on the output bus so overlapping fast polyphonic notes never digitally clip above `0 dBFS`, and smoothed `setMasterVolume()` / `toggleMasterMute()` slews without clobbering active voice envelopes.
+  - [x] **Fast Legato Chord-FX Audio Debounce (`js/chord-fx.js`)**:
+    - [x] Added a 70ms polyphonic hold settle debounce (`audioDebounceTimer`) in `applyChordAndOctaveAudioFx()` so brief 15–60ms finger overlaps during rapid single-note runs (`C4 D4 E4 F4 G4`) no longer spawn and immediately tear down chord pad oscillators, while visuals remain instant.
+  - [x] **Automated Regression Test Suite (`tests/test_score_engine.js` Test 47)**:
+    - [x] Added Test 47 simulating a rapid `C4 → D4 → E4 → F4 → G4` legato run against a mock Web Audio context verifying zero raw `cancelScheduledValues` release snaps, master limiter wiring, and clean node disconnection — all **72/72 automated tests passing**.
+
 
 
 
