@@ -3313,6 +3313,7 @@ const {
     "js/games/pong.js",
     "js/games/tetris.js",
     "js/games/snake.js",
+    "js/tune-test.js",
     "js/app.js"
   ];
   assert.deepStrictEqual(scriptPaths, expectedScripts, "index.html must load all js/*.js modules and game plugins in exact dependency order");
@@ -4043,6 +4044,137 @@ const {
   assertDomIdIntegrity();
 
   console.log("✔ Test 47: 🔊 Milestone 49 Synthesizer Anti-Pop / Anti-Clipping Hardening passed");
+}
+
+// ==========================================
+// TEST 48: 🔍 Milestone 50 Tune Match & Recall Test Tab, UI, Wiring & VM Simulation
+// ==========================================
+{
+  const vm = require("vm");
+  const { html, css, scripts } = loadProjectSources();
+  const tuneTestSrc = scripts["js/tune-test.js"];
+  const eduSrc = scripts["js/edu-modes.js"];
+  const appSrc = scripts["js/app.js"];
+
+  assert.ok(tuneTestSrc, "js/tune-test.js must be loaded by index.html");
+  assert.ok(html.includes('data-mode="tune-test"'), "index.html must include Tune Test navigation tab");
+  assert.ok(html.includes('id="panelTuneTest"'), "index.html must include #panelTuneTest view panel");
+  assert.ok(html.includes('id="tuneFreeSection"') && html.includes('id="tuneRecallSection"'), "Panel must include Free Tune Matcher and Recall Test sections");
+  assert.ok(css.includes(".tune-test-box") && css.includes(".tune-diff-exact") && css.includes(".tune-grade-S"), "styles.css must define .tune-test-* classes");
+
+  assert.ok(eduSrc.includes('"tune-test": document.getElementById("panelTuneTest")'), "edu-modes.js must register #panelTuneTest in mode navigation");
+  assert.ok(eduSrc.includes('activeEducationalMode === "tune-test"'), "edu-modes.js must route note input and mode cleanup to TuneTestLab");
+  assert.ok(appSrc.includes("window.TuneTestLab.init()"), "app.js must initialize window.TuneTestLab");
+
+  // Headless VM execution of js/tune-test.js testing Free Tune Matcher & Recall Test end-to-end
+  const storageMap = new Map();
+  const mockElements = new Map();
+  const makeEl = (id) => {
+    if (!mockElements.has(id)) {
+      const classes = new Set();
+      mockElements.set(id, {
+        id,
+        value: id === "tuneRecallScopeSelect" ? "opening_4" : (id === "tuneKeyModeSelect" ? "any" : ""),
+        checked: id === "tuneIncludeRhythmToggle",
+        textContent: "",
+        innerHTML: "",
+        style: {},
+        attrs: {},
+        classList: {
+          add: (c) => classes.add(c),
+          remove: (c) => classes.delete(c),
+          toggle: (c, force) => (force === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (force ? classes.add(c) : classes.delete(c))),
+          contains: (c) => classes.has(c)
+        },
+        addEventListener() {},
+        setAttribute(k, v) { this.attrs[k] = v; },
+        querySelector: () => null,
+        querySelectorAll: () => []
+      });
+    }
+    return mockElements.get(id);
+  };
+
+  let highlightedKeys = [];
+  const sandbox = {
+    window: null,
+    MusicTheory,
+    songDatabase: require("../songs.js"),
+    localStorage: {
+      getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+      setItem: (k, v) => storageMap.set(k, String(v))
+    },
+    document: {
+      getElementById: (id) => makeEl(id),
+      querySelector: () => null,
+      querySelectorAll: () => []
+    },
+    performance: { now: () => Date.now() },
+    highlightPlaybackKey: (pitch) => highlightedKeys.push(pitch),
+    playTone: () => {},
+    initAudio: () => {},
+    isSynthAudioEnabled: () => true,
+    loadSong: () => {},
+    setTimeout,
+    clearTimeout,
+    console,
+    Math,
+    Date,
+    Set,
+    Map,
+    Array,
+    JSON
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(tuneTestSrc, sandbox, { filename: "js/tune-test.js" });
+
+  assert.ok(sandbox.TuneTestLab && typeof sandbox.TuneTestLab.init === "function", "TuneTestLab API must be exported");
+  sandbox.TuneTestLab.init();
+
+  // 48.1 Free Tune Matcher VM Simulation: play transposed Ode to Joy (+7 st)
+  ["B4", "B4", "C5", "D5", "D5", "C5", "B4", "A4"].forEach((p, idx) => {
+    sandbox.TuneTestLab.handleNoteInput(p, 1000 + idx * 400);
+  });
+  let st = sandbox.TuneTestLab.getState();
+  assert.strictEqual(st.freeNotes.length, 8);
+  assert.ok(st.freeResults.length >= 1, "Free Matcher must produce ranked matches");
+  assert.strictEqual(st.freeResults[0].songId, "ode-to-joy", "Transposed Ode to Joy must match #1 in Free Tune Matcher");
+  assert.strictEqual(st.freeResults[0].overallScore, 100);
+  assert.ok(makeEl("tuneSpotlightCard").innerHTML.includes("Ode to Joy"), "Spotlight card must render matched song title");
+  assert.ok(makeEl("tuneFreeContourSvg").innerHTML.includes("<polyline"), "Contour SVG must plot played melody polyline");
+
+  // Pause & Undo & Clear checks
+  sandbox.TuneTestLab.toggleFreePause();
+  sandbox.TuneTestLab.handleNoteInput("C4", 5000);
+  assert.strictEqual(sandbox.TuneTestLab.getState().freeNotes.length, 8, "Paused Free Matcher must ignore incoming notes");
+  sandbox.TuneTestLab.undoFreeNote();
+  assert.strictEqual(sandbox.TuneTestLab.getState().freeNotes.length, 7, "Undo must remove last played note");
+  sandbox.TuneTestLab.clearFreeNotes();
+  assert.strictEqual(sandbox.TuneTestLab.getState().freeNotes.length, 0, "New Tune clear must reset played notes");
+
+  // 48.2 Recall Test VM Simulation: Mary Had a Little Lamb (opening 4 bars)
+  sandbox.TuneTestLab.setSubMode("recall");
+  sandbox.TuneTestLab.selectRecallSong("mary-had-a-little-lamb");
+  const maryPhrase = MusicTheory.extractSongPhrase(sandbox.songDatabase.find(s => s.id === "mary-had-a-little-lamb"), "opening_4");
+  maryPhrase.notes.forEach((n, idx) => {
+    // Introduce 1 semitone slip on index 3 to verify non-trivial diff grading
+    const pitch = idx === 3 ? "D#4" : n.pitch;
+    sandbox.TuneTestLab.handleNoteInput(pitch, 2000 + Math.round(n.onsetBeat * 500));
+  });
+  const report = sandbox.TuneTestLab.gradeRecallAttempt();
+  assert.ok(report && report.overallScore >= 85 && report.overallScore <= 100, `Recall Test report must grade accurately (got ${report && report.overallScore})`);
+  assert.strictEqual(report.closeCount, 1, "Single semitone slip must be detected in Recall Test diff");
+  assert.ok(makeEl("tuneRecallReportCard").innerHTML.includes("Mary Had a Little Lamb"), "Report card must render tested song title");
+  const savedHist = JSON.parse(storageMap.get("piano_tune_test_history") || "{}");
+  assert.strictEqual(savedHist.bestBySong["mary-had-a-little-lamb"], report.overallScore, "Personal best score must persist to localStorage");
+  assert.strictEqual(savedHist.entries.length, 1, "Completed recall test must append to history");
+
+  // 48.3 Syntax & DOM Integrity Validation
+  assertValidProjectScripts("Test 48");
+  assertDomIdIntegrity();
+
+  console.log("✔ Test 48: 🔍 Milestone 50 Tune Match & Recall Test Tab, UI, Wiring & VM Simulation passed");
 }
 
 console.log("=== ALL SCORE ENGINE & BASS CLEF ALIGNMENT TESTS PASSED! ===");

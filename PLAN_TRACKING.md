@@ -663,6 +663,17 @@
   - [x] **Automated Regression Test Suite (`tests/test_score_engine.js` Test 47)**:
     - [x] Added Test 47 simulating a rapid `C4 → D4 → E4 → F4 → G4` legato run against a mock Web Audio context verifying zero raw `cancelScheduledValues` release snaps, master limiter wiring, and clean node disconnection — all **72/72 automated tests passing**.
 
+- [x] **Milestone 50: Tune Match & Recall Test Tab (`TUNE_TEST_PLAN.md`)**
+  - [x] **Key-Independent Melody Matching & Rhythm Scoring Engine (`theory.js`)**:
+    - [x] Added and exported `extractSongMelodySequence(song)` (cached via `WeakMap`, merges tied continuations, folds rests into inter-onset intervals, extracts soprano voice from dyads/chords, attaches measure/lyric metadata) and `extractSongPhrase(song, scope)` (`opening_4`, `opening_8`, `full`).
+    - [x] Added and exported `formatTranspositionLabel(shift)`, `compareMelodyToSong(playedNotes, songOrSeq, options)`, and `rankMatchingSongs(playedNotes, songs, options)` featuring interval-weighted transposition discovery (`±24` semitones), semi-global & global DP sequence alignment, geometric-mean tempo-independent IOI rhythm scoring, exact-key/octave bonuses (`+5` / `+3`), letter grading (`S/A/B/C/D`), and note-by-note diff emission (`exact`, `close`, `wrong`, `missed`, `extra`).
+  - [x] **Dedicated 8th Tab UI, SVG Contour & Styles (`index.html`, `styles.css`)**:
+    - [x] Added `🔍 Tune Test` navigation tab (`data-mode="tune-test"`, `#panelTuneTest`) with **Free Tune Matcher** (live pitch contour SVG, note ribbon, ranked song leaderboard, closest-match spotlight, note-by-note diff) and **Recall Test** (tier filter, song picker, random roll, phrase scope, audio preview, start-note hint, blind progress bar, graded test report card, and persisted history).
+  - [x] **Controller & Shared Piano/MIDI Wiring (`js/tune-test.js`, `js/edu-modes.js`, `js/app.js`)**:
+    - [x] Implemented `window.TuneTestLab` wired to shared MIDI & on-screen piano input, Web Audio audition playback (`Hear Matched Phrase`, `Hear Your Take`, `Hear Real Song`), Repertoire Lab handoff (`loadSong`), and `localStorage` best-score/history persistence (`piano_tune_test_history`).
+  - [x] **Automated Test Suite & Plan Doc (`TUNE_TEST_PLAN.md`, `tests/test_education.js` Test 26, `tests/test_score_engine.js` Test 48)**:
+    - [x] Added Test 26 (melody extraction across all 80 songs, transposition/strict-key/octave/imperfect/rhythm/chorus ranking & global Recall coverage) and Test 48 (DOM ID integrity, CSS hygiene, syntax checks, and headless VM simulation of Free Tune Matcher + Recall Test) — all **74/74 automated tests passing**.
+
 
 
 

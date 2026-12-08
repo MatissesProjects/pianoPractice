@@ -1166,7 +1166,129 @@ console.log("=== Running Piano Education Suite Tests ===");
   console.log("✔ Test 25: 🕹️ Milestone 48 Piano Arcade Note Proximity Scoring & Target Pool Engine passed");
 }
 
-console.log("=== ALL 25 EDUCATION SUITE TESTS PASSED SUCCESSFULLY! ===");
+// ==========================================
+// TEST 26: 🔍 Milestone 50 Tune Match & Recall Test Engine
+// ==========================================
+{
+  const songDb = require("../songs.js");
+  assert.strictEqual(typeof MusicTheory.extractSongMelodySequence, "function", "extractSongMelodySequence must be exported");
+  assert.strictEqual(typeof MusicTheory.extractSongPhrase, "function", "extractSongPhrase must be exported");
+  assert.strictEqual(typeof MusicTheory.formatTranspositionLabel, "function", "formatTranspositionLabel must be exported");
+  assert.strictEqual(typeof MusicTheory.compareMelodyToSong, "function", "compareMelodyToSong must be exported");
+  assert.strictEqual(typeof MusicTheory.rankMatchingSongs, "function", "rankMatchingSongs must be exported");
+
+  // 26.1 Melody Extraction across all 80+ songs (ties merged, rests folded into IOI, chords -> soprano)
+  songDb.forEach(song => {
+    const seq = MusicTheory.extractSongMelodySequence(song);
+    assert.ok(seq.length >= 4, `Song "${song.id}" must extract at least 4 melody notes (got ${seq.length})`);
+    seq.forEach((n, idx) => {
+      assert.ok(typeof n.midi === "number" && n.midi >= 21 && n.midi <= 108, `Valid MIDI in ${song.id}[${idx}]`);
+      assert.ok(n.ioiBeats > 0, `Positive IOI beats in ${song.id}[${idx}]`);
+      if (idx > 0) {
+        assert.ok(n.onsetBeat > seq[idx - 1].onsetBeat, `Strictly increasing onsetBeat in ${song.id}[${idx}]`);
+      }
+    });
+  });
+
+  // Verify tie merging & rest IOI folding on synthetic song
+  const syntheticSong = {
+    id: "synth-tie-rest",
+    title: "Tie & Rest Test",
+    tempo: 120,
+    rh: "C4:1 -:1 E4+G4:1~ | G4:1 C5:2"
+  };
+  const synthSeq = MusicTheory.extractSongMelodySequence(syntheticSong);
+  assert.strictEqual(synthSeq.length, 3, "Tied G4 must merge into prior E4+G4 attack, rest must not create attack");
+  assert.strictEqual(synthSeq[0].pitch, "C4");
+  assert.strictEqual(synthSeq[0].ioiBeats, 2, "Rest duration must fold into preceding note IOI");
+  assert.strictEqual(synthSeq[1].pitch, "G4", "Dyad E4+G4 must extract soprano voice G4");
+  assert.strictEqual(synthSeq[1].beats, 2, "Tied G4 (1+1) must sum sounding beats to 2");
+  assert.strictEqual(synthSeq[2].pitch, "C5");
+
+  // 26.2 Exact Key vs Transposed Matching & Exact-Key Bonus
+  const odeSong = songDb.find(s => s.id === "ode-to-joy");
+  const odeExactNotes = ["E4", "E4", "F4", "G4", "G4", "F4", "E4", "D4"].map((p, i) => ({ pitch: p, timeMs: i * 500 }));
+  const exactRes = MusicTheory.compareMelodyToSong(odeExactNotes, odeSong, { alignmentMode: "semi_global" });
+  assert.strictEqual(exactRes.overallScore, 100);
+  assert.strictEqual(exactRes.melodyScore, 100);
+  assert.strictEqual(exactRes.rhythmScore, 100);
+  assert.strictEqual(exactRes.transpositionShift, 0);
+  assert.strictEqual(exactRes.keyMatchType, "exact_pitch");
+  assert.strictEqual(exactRes.keyBonus, 5);
+  assert.strictEqual(exactRes.grade, "S");
+
+  // Transposed up a Perfect 5th (+7 semitones)
+  const odeTransposed = ["B4", "B4", "C5", "D5", "D5", "C5", "B4", "A4"].map((p, i) => ({ pitch: p, timeMs: i * 333 }));
+  const transRes = MusicTheory.compareMelodyToSong(odeTransposed, odeSong, { alignmentMode: "semi_global" });
+  assert.strictEqual(transRes.overallScore, 100, "Tempo-independent transposed rendition should score 100%");
+  assert.strictEqual(transRes.transpositionShift, 7);
+  assert.strictEqual(transRes.transpositionLabel, "+7 st (Up P5)");
+  assert.strictEqual(transRes.keyMatchType, "transposed");
+  assert.strictEqual(transRes.keyBonus, 0);
+
+  // Strict-Key mode rejects transposed shift
+  const strictTransRes = MusicTheory.compareMelodyToSong(odeTransposed, odeSong, { strictKey: true, alignmentMode: "semi_global" });
+  assert.strictEqual(strictTransRes.transpositionShift, 0);
+  assert.ok(strictTransRes.melodyScore < 40, `Strict key mode must penalize +7 transposed melody (got ${strictTransRes.melodyScore}%)`);
+
+  // Octave shift (+12 st) awards exact_key_octave (+3 bonus)
+  const odeOctaveUp = ["E5", "E5", "F5", "G5", "G5", "F5", "E5", "D5"].map((p, i) => ({ pitch: p, timeMs: i * 500 }));
+  const octRes = MusicTheory.compareMelodyToSong(odeOctaveUp, odeSong, { alignmentMode: "semi_global" });
+  assert.strictEqual(octRes.transpositionShift, 12);
+  assert.strictEqual(octRes.keyMatchType, "exact_key_octave");
+  assert.strictEqual(octRes.keyBonus, 3);
+  assert.strictEqual(octRes.transpositionLabel, "+1 Octave (+12 st)");
+
+  // 26.3 Imperfect Rendition Alignment Diff (close, wrong, skipped, extra)
+  const odeImperfect = ["E4", "E4", "F#4", "G4", "G4", "E4", "D4"]; // F#4 is +1st close, F4 skipped
+  const impRes = MusicTheory.compareMelodyToSong(odeImperfect, odeSong, { includeRhythm: false, alignmentMode: "semi_global" });
+  assert.ok(impRes.overallScore >= 75 && impRes.overallScore < 100, `Imperfect rendition should score partial closeness (got ${impRes.overallScore})`);
+  assert.strictEqual(impRes.closeCount, 1, "F#4 should be classified as 1 close (±1st) note");
+  assert.strictEqual(impRes.missedCount, 1, "Skipped F4 should be classified as 1 missed note");
+
+  // 26.4 Tempo-Independent Rhythm Comparison (steady vs distorted rhythm)
+  const odeFastSteady = ["E4", "E4", "F4", "G4", "G4", "F4", "E4", "D4"].map((p, i) => ({ pitch: p, timeMs: i * 250 }));
+  const odeDistorted = [
+    { pitch: "E4", timeMs: 0 },
+    { pitch: "E4", timeMs: 120 },
+    { pitch: "F4", timeMs: 1200 },
+    { pitch: "G4", timeMs: 1320 },
+    { pitch: "G4", timeMs: 2600 },
+    { pitch: "F4", timeMs: 2720 },
+    { pitch: "E4", timeMs: 4100 },
+    { pitch: "D4", timeMs: 4220 }
+  ];
+  const steadyRhy = MusicTheory.compareMelodyToSong(odeFastSteady, odeSong, { includeRhythm: true });
+  const distortedRhy = MusicTheory.compareMelodyToSong(odeDistorted, odeSong, { includeRhythm: true });
+  assert.strictEqual(steadyRhy.rhythmScore, 100, "Double-speed exact ratio rhythm must score 100%");
+  assert.ok(distortedRhy.rhythmScore < 55, `Severely distorted rhythm must score low (got ${distortedRhy.rhythmScore})`);
+
+  // 26.5 Full-Catalog Ranking (exact, transposed, and mid-song chorus excerpt)
+  const rankTransposed = MusicTheory.rankMatchingSongs(odeTransposed, songDb, { limit: 5 });
+  assert.strictEqual(rankTransposed[0].songId, "ode-to-joy", "Transposed Ode to Joy must rank #1 across all 80+ songs");
+
+  const leanChorus = ["E5", "E5", "E5", "F5", "F5", "F5", "E5", "D5", "C5"];
+  const rankChorus = MusicTheory.rankMatchingSongs(leanChorus, songDb, { limit: 5, includeRhythm: false });
+  assert.strictEqual(rankChorus[0].songId, "lean-on-me", "Mid-song Lean on Me chorus must rank #1 via semi-global alignment");
+  assert.ok(rankChorus[0].matchedMeasureStart >= 8, "Mid-song match must report accurate chorus measure range");
+
+  // 26.6 Recall Test Phrase Slicing & Global Alignment Coverage
+  const phrase4 = MusicTheory.extractSongPhrase(odeSong, "opening_4");
+  const phrase8 = MusicTheory.extractSongPhrase(odeSong, "opening_8");
+  const phraseFull = MusicTheory.extractSongPhrase(odeSong, "full");
+  assert.strictEqual(phrase4.measureCount, 4);
+  assert.strictEqual(phrase4.startPitch, "E4");
+  assert.ok(phrase8.notes.length >= phrase4.notes.length && phraseFull.notes.length >= phrase8.notes.length);
+
+  // Stopping halfway through a global Recall Test must honestly reflect ~50% coverage
+  const halfPlayed = phrase4.notes.slice(0, Math.floor(phrase4.notes.length / 2)).map(n => n.pitch);
+  const halfRecall = MusicTheory.compareMelodyToSong(halfPlayed, phrase4.notes, { includeRhythm: false, alignmentMode: "global" });
+  assert.ok(halfRecall.melodyScore >= 40 && halfRecall.melodyScore <= 60, `Half-played Recall Test must score ~50% (got ${halfRecall.melodyScore}%)`);
+
+  console.log("✔ Test 26: 🔍 Milestone 50 Tune Match & Recall Test Engine passed");
+}
+
+console.log("=== ALL 26 EDUCATION SUITE TESTS PASSED SUCCESSFULLY! ===");
 
 
 
