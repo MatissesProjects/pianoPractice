@@ -694,6 +694,15 @@
   - [x] **Automated Test Coverage (`vocal-studio/tests/test_pitch_engine.js` DSP Test 5, `test_bounds_and_theory.js`, `tests/test_score_engine.js` Test 49)**:
     - [x] Verified vibrato-sustained note segmentation, glide rejection, repeated-note re-articulation, breath/attack quality scoring, and headless VM simulation of singing transposed *Ode to Joy* into Tune Test — **9/9 Vocal Studio tests + 75/75 Piano Practice Lab tests passing**.
 
+- [x] **Milestone 53: Tune Finder Quiet Auto-Reset & Visible Song Catalog Browser**
+  - [x] **Quiet-Triggered Match Latch & Auto-Reset (`index.html`, `styles.css`, `js/tune-test.js`)**:
+    - [x] Added `#tuneAutoResetSelect` (`Off`, `1.5s`, `2.5s` default, `4.0s`) and live `#tuneQuietStatusBadge` countdown.
+    - [x] After the quiet window elapses with `>= 3` notes, locks & displays the found songs (`✅ Found: <Song> — sing/play a new tune to reset!`), finalizes the voice recording for playback, and automatically resets the finder on the very next sung or played note; stray `1–2` note taps auto-clear cleanly.
+  - [x] **Visible Browseable Catalog Inside Tune Test (`index.html`, `styles.css`, `js/tune-test.js`)**:
+    - [x] Added `#tuneCatalogSection` with live search (`#tuneCatalogSearchInput` across title/category/lyrics), category filter (`#tuneCatalogCategorySelect`), opening melody note previews, lyric snippets, live top-match highlighting, and 1-click **🔊 Hear Hook**, **🧪 Test Me**, and **🎼 Sheet** actions.
+  - [x] **Automated Verification (`tests/test_score_engine.js` Test 49)**:
+    - [x] Added VM assertions verifying catalog rendering, top-match highlighting, quiet latch, next-note auto-reset, and stray-note auto-clearing — all **9/9 Vocal Studio + 75/75 Piano Practice Lab tests passing**.
+
 
 
 

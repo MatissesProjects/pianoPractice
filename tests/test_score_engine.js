@@ -4266,6 +4266,31 @@ const {
   assert.strictEqual(sungState.freeResults[0].overallScore, 100);
   assert.ok(getMockEl("tuneSpotlightCard").innerHTML.includes("Vocal Tuning"), "Spotlight card must display Vocal Tuning ±¢ for sung takes");
 
+  // Verify Visible Song Catalog inside Tune Test renders all songs & highlights top match
+  assert.ok(html.includes('id="tuneCatalogSection"') && html.includes('id="tuneCatalogGrid"'), "Tune Test must include visible song catalog browser");
+  assert.ok(html.includes('id="tuneAutoResetSelect"'), "Tune Test must include quiet auto-reset selector");
+  assert.ok(getMockEl("tuneCatalogGrid").innerHTML.includes("Ode to Joy"), "Visible Tune Test catalog grid must render catalog songs");
+  assert.ok(getMockEl("tuneCatalogGrid").innerHTML.includes("is-top-match"), "Visible Tune Test catalog must highlight current top match");
+
+  // Verify Quiet-Triggered Song Found Latch + Next-Note Auto-Reset
+  const quietTriggered = singSandbox.TuneTestLab.checkQuietAutoReset(simT + 3000);
+  assert.strictEqual(quietTriggered, true, "Quiet exceeding autoResetQuietMs must lock found songs and arm auto-reset");
+  const latchedState = singSandbox.TuneTestLab.getState();
+  assert.strictEqual(latchedState.freePendingAutoReset, true, "freePendingAutoReset must be armed after quiet");
+  assert.strictEqual(latchedState.freeResults[0].songId, "ode-to-joy", "Found songs must remain visible after quiet latch");
+
+  // Playing/singing the next note must automatically reset the finder and start a fresh tune!
+  singSandbox.TuneTestLab.handleNoteInput("C4", simT + 3500);
+  const resetState = singSandbox.TuneTestLab.getState();
+  assert.strictEqual(resetState.freePendingAutoReset, false, "Next note must clear pending auto-reset flag");
+  assert.strictEqual(resetState.freeNotes.length, 1, "Next note after quiet latch must reset finder to 1 fresh note");
+  assert.strictEqual(resetState.freeNotes[0].pitch, "C4");
+
+  // Stray 1-note tap followed by quiet must auto-clear cleanly to 0 notes
+  const clearedStray = singSandbox.TuneTestLab.checkQuietAutoReset(simT + 6500);
+  assert.strictEqual(clearedStray, true, "Stray <3-note input must auto-clear after quiet");
+  assert.strictEqual(singSandbox.TuneTestLab.getState().freeNotes.length, 0, "Stray 1-note tap must clear to 0 notes after quiet");
+
   assertValidProjectScripts("Test 49");
   assertDomIdIntegrity();
 
