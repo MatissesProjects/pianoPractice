@@ -1,0 +1,514 @@
+/* ============================================================================
+   VOCAL PITCH & INTONATION STUDIO — SCOPED DARK STUDIO THEME
+   100% scoped inside .vocal-studio-root for clean standalone & embedded hosting
+   ============================================================================ */
+
+.vocal-studio-standalone-body {
+  margin: 0;
+  padding: 1.2rem;
+  min-height: 100vh;
+  background: #0b1120;
+  color: #f8fafc;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+}
+
+.vocal-studio-standalone-wrap {
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
+.vocal-studio-root {
+  --vs-bg: var(--bg-main, #0b1120);
+  --vs-surface: var(--bg-surface, #131d31);
+  --vs-card: var(--bg-card, #1a2744);
+  --vs-border: var(--border, #2d3f66);
+  --vs-accent: var(--rh-color, #38bdf8);
+  --vs-good: var(--lh-color, #34d399);
+  --vs-purple: var(--dyad-color, #c084fc);
+  --vs-amber: var(--live-amber, #f59e0b);
+  --vs-text: var(--text, #f8fafc);
+  --vs-muted: var(--text-muted, #94a3b8);
+
+  background: var(--vs-surface);
+  border: 1px solid var(--vs-border);
+  border-radius: 14px;
+  padding: 1.2rem;
+  color: var(--vs-text);
+  box-sizing: border-box;
+}
+
+.vocal-studio-root * {
+  box-sizing: border-box;
+}
+
+.vocal-studio-root .vs-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.9rem;
+  margin-bottom: 1rem;
+}
+
+.vocal-studio-root .vs-title {
+  margin: 0 0 0.25rem;
+  font-size: 1.38rem;
+  font-weight: 800;
+  color: var(--vs-text);
+}
+
+.vocal-studio-root .vs-subtitle {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--vs-muted);
+  max-width: 650px;
+  line-height: 1.42;
+}
+
+.vocal-studio-root .vs-mic-cluster {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.vocal-studio-root .vs-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.48rem 0.88rem;
+  border-radius: 9px;
+  border: 1px solid var(--vs-border);
+  background: var(--vs-card);
+  color: var(--vs-text);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.vocal-studio-root .vs-btn:hover {
+  border-color: var(--vs-accent);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.vocal-studio-root .vs-btn-primary {
+  background: linear-gradient(135deg, #0284c7, #2563eb);
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
+.vocal-studio-root .vs-btn-primary:hover {
+  background: linear-gradient(135deg, #0369a1, #1d4ed8);
+}
+
+.vocal-studio-root .vs-btn-live {
+  background: linear-gradient(135deg, #059669, #10b981);
+  border-color: #34d399;
+  color: #ffffff;
+}
+
+.vocal-studio-root .vs-btn-danger {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(248, 113, 113, 0.5);
+  color: #fecaca;
+}
+
+.vocal-studio-root .vs-select {
+  background: var(--vs-card);
+  color: var(--vs-text);
+  border: 1px solid var(--vs-border);
+  border-radius: 8px;
+  padding: 0.42rem 0.65rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.vocal-studio-root .vs-io-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem;
+  padding: 0.65rem 0.85rem;
+  background: rgba(11, 17, 32, 0.55);
+  border: 1px solid var(--vs-border);
+  border-radius: 11px;
+  margin-bottom: 0.9rem;
+}
+
+.vocal-studio-root .vs-io-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.78rem;
+  color: var(--vs-muted);
+}
+
+.vocal-studio-root .vs-level-track {
+  position: relative;
+  width: 110px;
+  height: 10px;
+  background: #0b1120;
+  border: 1px solid var(--vs-border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.vocal-studio-root .vs-level-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #34d399, #38bdf8, #fbbf24);
+  transition: width 0.06s linear;
+}
+
+.vocal-studio-root .vs-level-gate-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #f87171;
+}
+
+.vocal-studio-root .vs-hw-pill {
+  padding: 0.22rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.vocal-studio-root .vs-tier-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.7rem 0.85rem;
+  background: var(--vs-card);
+  border: 1px solid var(--vs-border);
+  border-radius: 11px;
+  margin-bottom: 0.9rem;
+}
+
+.vocal-studio-root .vs-tier-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.vocal-studio-root .vs-tier-btn {
+  padding: 0.34rem 0.66rem;
+  border-radius: 999px;
+  border: 1px solid var(--vs-border);
+  background: rgba(11, 17, 32, 0.55);
+  color: var(--vs-muted);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.vocal-studio-root .vs-tier-btn:hover {
+  border-color: var(--vs-accent);
+  color: var(--vs-text);
+}
+
+.vocal-studio-root .vs-tier-btn.active {
+  background: rgba(52, 211, 153, 0.18);
+  border-color: var(--vs-good);
+  color: #6ee7b7;
+}
+
+.vocal-studio-root .vs-custom-bounds {
+  display: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.85rem;
+  width: 100%;
+  padding-top: 0.65rem;
+  margin-top: 0.5rem;
+  border-top: 1px solid rgba(45, 63, 102, 0.7);
+  font-size: 0.76rem;
+  color: var(--vs-muted);
+}
+
+.vocal-studio-root .vs-custom-bounds.open {
+  display: flex;
+}
+
+.vocal-studio-root .vs-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.vocal-studio-root .vs-mode-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.18rem;
+  padding: 0.62rem 0.5rem;
+  border-radius: 10px;
+  border: 1px solid var(--vs-border);
+  background: var(--vs-card);
+  color: var(--vs-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.14s ease;
+}
+
+.vocal-studio-root .vs-mode-tab:hover {
+  border-color: var(--vs-accent);
+  color: var(--vs-text);
+}
+
+.vocal-studio-root .vs-mode-tab.active {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.18), rgba(192, 132, 252, 0.14));
+  border-color: var(--vs-accent);
+  color: var(--vs-text);
+}
+
+.vocal-studio-root .vs-stage-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(270px, 0.95fr);
+  gap: 1rem;
+  align-items: start;
+  margin-bottom: 1rem;
+}
+
+.vocal-studio-root .vs-card {
+  background: var(--vs-card);
+  border: 1px solid var(--vs-border);
+  border-radius: 12px;
+  padding: 0.95rem 1.05rem;
+  margin-bottom: 0.9rem;
+}
+
+.vocal-studio-root .vs-ribbon-canvas {
+  width: 100%;
+  height: 270px;
+  display: block;
+  border-radius: 10px;
+  border: 1px solid rgba(45, 63, 102, 0.85);
+  background: #080e1c;
+}
+
+.vocal-studio-root .vs-gauge-canvas {
+  width: 100%;
+  height: 86px;
+  display: block;
+  border-radius: 9px;
+  border: 1px solid rgba(45, 63, 102, 0.75);
+  margin-bottom: 0.65rem;
+}
+
+.vocal-studio-root .vs-readout-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.7rem;
+}
+
+.vocal-studio-root .vs-note-big {
+  font-size: 2.35rem;
+  font-weight: 900;
+  line-height: 1;
+  color: var(--vs-text);
+}
+
+.vocal-studio-root .vs-freq-sub {
+  font-size: 0.8rem;
+  color: var(--vs-muted);
+  margin-top: 0.2rem;
+}
+
+.vocal-studio-root .vs-cents-badge {
+  font-size: 1.05rem;
+  font-weight: 900;
+  padding: 0.35rem 0.7rem;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid var(--vs-border);
+  min-width: 84px;
+  text-align: center;
+}
+
+.vocal-studio-root .vs-coach-cue {
+  padding: 0.55rem 0.75rem;
+  border-radius: 9px;
+  background: rgba(11, 17, 32, 0.55);
+  border-left: 3px solid var(--vs-accent);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #e2e8f0;
+  margin-bottom: 0.7rem;
+}
+
+.vocal-studio-root .vs-telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.vocal-studio-root .vs-stat-tile {
+  background: rgba(11, 17, 32, 0.55);
+  border: 1px solid rgba(45, 63, 102, 0.75);
+  border-radius: 9px;
+  padding: 0.5rem 0.65rem;
+  text-align: center;
+}
+
+.vocal-studio-root .vs-stat-lbl {
+  display: block;
+  font-size: 0.68rem;
+  color: var(--vs-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 0.16rem;
+}
+
+.vocal-studio-root .vs-stat-val {
+  display: block;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--vs-text);
+}
+
+.vocal-studio-root .vs-mode-panel {
+  display: none;
+}
+
+.vocal-studio-root .vs-mode-panel.active {
+  display: block;
+}
+
+.vocal-studio-root .vs-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  margin-bottom: 0.75rem;
+}
+
+.vocal-studio-root .vs-ref-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.55rem;
+}
+
+.vocal-studio-root .vs-ref-key-btn {
+  padding: 0.34rem 0.56rem;
+  border-radius: 7px;
+  border: 1px solid var(--vs-border);
+  background: rgba(11, 17, 32, 0.65);
+  color: #cbd5e1;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.vocal-studio-root .vs-ref-key-btn:hover {
+  border-color: var(--vs-accent);
+  color: #ffffff;
+  background: rgba(56, 189, 248, 0.18);
+}
+
+.vocal-studio-root .vs-ref-key-btn.is-sharp {
+  background: #0b1120;
+  color: #94a3b8;
+}
+
+.vocal-studio-root .vs-drill-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.9rem;
+}
+
+.vocal-studio-root .vs-hold-canvas {
+  width: 88px;
+  height: 88px;
+  display: block;
+}
+
+.vocal-studio-root .vs-wizard-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+.vocal-studio-root .vs-wizard-card {
+  background: rgba(11, 17, 32, 0.52);
+  border: 1px solid var(--vs-border);
+  border-radius: 10px;
+  padding: 0.8rem;
+}
+
+.vocal-studio-root .vs-wizard-card h4 {
+  margin: 0 0 0.35rem;
+  font-size: 0.88rem;
+  color: var(--vs-text);
+}
+
+.vocal-studio-root .vs-wizard-card p {
+  margin: 0 0 0.6rem;
+  font-size: 0.76rem;
+  color: var(--vs-muted);
+  line-height: 1.4;
+}
+
+.vocal-studio-root .vs-report-box {
+  background: rgba(11, 17, 32, 0.62);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  border-radius: 12px;
+  padding: 1rem 1.1rem;
+  margin-top: 0.85rem;
+}
+
+.vocal-studio-root .vs-tips-list {
+  margin: 0.55rem 0 0;
+  padding-left: 1.2rem;
+  font-size: 0.82rem;
+  color: #cbd5e1;
+  line-height: 1.5;
+}
+
+.vocal-studio-root .vs-alert-banner {
+  padding: 0.55rem 0.8rem;
+  border-radius: 9px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+  font-size: 0.8rem;
+  font-weight: 600;
+  margin-bottom: 0.8rem;
+  display: none;
+}
+
+.vocal-studio-root .vs-alert-banner.visible {
+  display: block;
+}
+
+@media (max-width: 920px) {
+  .vocal-studio-root .vs-stage-grid {
+    grid-template-columns: 1fr;
+  }
+  .vocal-studio-root .vs-mode-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .vocal-studio-root .vs-wizard-steps {
+    grid-template-columns: 1fr;
+  }
+}

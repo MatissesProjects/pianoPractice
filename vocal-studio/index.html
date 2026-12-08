@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🎤 Vocal Pitch &amp; Intonation Studio</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="vocal-studio-standalone-body">
+  <div class="vocal-studio-standalone-wrap">
+    <div id="vocalStudioApp"></div>
+  </div>
+
+  <!-- Zero-dependency standalone modules (100% file:// & pull-out compatible) -->
+  <script src="js/vocal-theory.js"></script>
+  <script src="js/pitch-engine.js"></script>
+  <script src="js/vocal-bounds.js"></script>
+  <script src="js/vocal-exercises.js"></script>
+  <script src="js/vocal-audio.js"></script>
+  <script src="js/vocal-visualizer.js"></script>
+  <script src="js/vocal-app.js"></script>
+  <script>
+    if (window.VocalStudio && typeof window.VocalStudio.mount === "function") {
+      window.VocalStudio.mount(document.getElementById("vocalStudioApp"), {
+        theme: "dark"
+      });
+    }
+  </script>
+</body>
+</html>
