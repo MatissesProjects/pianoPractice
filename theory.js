@@ -5147,6 +5147,782 @@
     };
   }
 
+  // ==========================================================================
+  // MILESTONE 50: TUNE MATCHER & RECALL TEST ENGINE
+  // ==========================================================================
+
+  const _songMelodyCache = new WeakMap();
+
+  const SHORT_INTERVAL_LABELS = {
+    0: "Unison",
+    1: "m2",
+    2: "M2",
+    3: "m3",
+    4: "M3",
+    5: "P4",
+    6: "TT",
+    7: "P5",
+    8: "m6",
+    9: "M6",
+    10: "m7",
+    11: "M7",
+    12: "Octave"
+  };
+
+  /**
+   * Formats a semitone transposition offset into a musician-friendly label.
+   * @param {number} shift - Semitones relative to catalog key (played - target)
+   * @returns {string}
+   */
+  function formatTranspositionLabel(shift) {
+    const s = Math.round(Number(shift) || 0);
+    if (s === 0) return "Exact Key";
+    const abs = Math.abs(s);
+    const dir = s > 0 ? "Up" : "Down";
+    const sign = s > 0 ? "+" : "-";
+    if (abs % 12 === 0) {
+      const octs = abs / 12;
+      return `${sign}${octs} Octave${octs > 1 ? "s" : ""} (${sign}${abs} st)`;
+    }
+    const mod = abs % 12;
+    const octs = Math.floor(abs / 12);
+    const intervalName = SHORT_INTERVAL_LABELS[mod] || `${mod} st`;
+    const desc = octs > 0 ? `${dir} ${octs} Oct + ${intervalName}` : `${dir} ${intervalName}`;
+    return `${sign}${abs} st (${desc})`;
+  }
+
+  /**
+   * Extracts a clean monophonic melody sequence from a catalog song object.
+   * - Uses `song.rh` (falling back to `song.lh`).
+   * - Merges tied continuations (`~`) into the preceding attack.
+   * - Folds rests (`-`) into the preceding note's inter-onset interval (`ioiBeats`).
+   * - Extracts the soprano (highest MIDI) voice from polyphonic chords/dyads.
+   * - Attaches measure number, beat onset, and optional aligned lyric syllable.
+   *
+   * @param {Object} song - Song entry from `songDatabase`
+   * @returns {Array<Object>}
+   */
+  function extractSongMelodySequence(song) {
+    if (!song || typeof song !== "object") return [];
+    if (_songMelodyCache.has(song)) {
+      return _songMelodyCache.get(song);
+    }
+
+    const trackStr = (typeof song.rh === "string" && song.rh.trim())
+      ? song.rh
+      : ((typeof song.lh === "string" && song.lh.trim()) ? song.lh : "");
+    if (!trackStr) return [];
+
+    const measureStrs = trackStr.split("|");
+    const lyricMeasures = (typeof song.lyrics === "string" && song.lyrics.trim())
+      ? song.lyrics.split("|").map(m => m.trim().split(/\s+/).filter(Boolean))
+      : [];
+
+    const seq = [];
+    let onsetBeat = 0;
+    let prevWasTied = false;
+
+    for (let mIdx = 0; mIdx < measureStrs.length; mIdx++) {
+      const rawTokens = measureStrs[mIdx].trim().split(/\s+/).filter(Boolean);
+      const barLyrics = lyricMeasures[mIdx] || [];
+      let beatInMeasure = 0;
+
+      for (let tIdx = 0; tIdx < rawTokens.length; tIdx++) {
+        const parsed = parseToken(rawTokens[tIdx]);
+        const beats = (typeof parsed.beats === "number" && isFinite(parsed.beats) && parsed.beats > 0)
+          ? parsed.beats
+          : 1.0;
+
+        if (!parsed.pitch || parsed.pitch === "-") {
+          onsetBeat += beats;
+          beatInMeasure += beats;
+          prevWasTied = false;
+          continue;
+        }
+
+        const chordParts = parsed.pitch.split("+").filter(Boolean);
+        let topMidi = -Infinity;
+        let topPitch = null;
+        for (let c = 0; c < chordParts.length; c++) {
+          const midi = pitchToMidi(chordParts[c]);
+          if (typeof midi === "number" && !isNaN(midi) && midi > topMidi) {
+            topMidi = midi;
+            topPitch = chordParts[c];
+          }
+        }
+
+        if (topPitch === null || !isFinite(topMidi)) {
+          onsetBeat += beats;
+          beatInMeasure += beats;
+          prevWasTied = false;
+          continue;
+        }
+
+        // Merge tied continuations of the same pitch into the prior attack
+        if (prevWasTied && seq.length > 0 && seq[seq.length - 1].midi === topMidi) {
+          seq[seq.length - 1].beats = +(seq[seq.length - 1].beats + beats).toFixed(4);
+          prevWasTied = !!parsed.tied;
+          onsetBeat += beats;
+          beatInMeasure += beats;
+          continue;
+        }
+
+        const rawLyric = barLyrics[tIdx] || "";
+        const lyric = formatLyricToken(rawLyric);
+
+        seq.push({
+          index: seq.length,
+          measure: mIdx + 1,
+          beatInMeasure: +beatInMeasure.toFixed(4),
+          onsetBeat: +onsetBeat.toFixed(4),
+          beats: +beats.toFixed(4),
+          ioiBeats: +beats.toFixed(4),
+          midi: topMidi,
+          pitch: topPitch,
+          lyric
+        });
+
+        prevWasTied = !!parsed.tied;
+        onsetBeat += beats;
+        beatInMeasure += beats;
+      }
+    }
+
+    // Compute exact inter-onset intervals (automatically includes rests and tied durations)
+    for (let i = 0; i < seq.length - 1; i++) {
+      const delta = seq[i + 1].onsetBeat - seq[i].onsetBeat;
+      seq[i].ioiBeats = Math.max(0.05, +delta.toFixed(4));
+    }
+
+    _songMelodyCache.set(song, seq);
+    return seq;
+  }
+
+  /**
+   * Slices a song's melody sequence for Recall Test scopes ("opening_4", "opening_8", "full").
+   * @param {Object} song
+   * @param {string} [scope="opening_4"]
+   * @returns {Object}
+   */
+  function extractSongPhrase(song, scope = "opening_4") {
+    const fullSeq = extractSongMelodySequence(song);
+    if (!fullSeq.length) {
+      return {
+        notes: [],
+        scope,
+        measureCount: 0,
+        totalMeasures: 0,
+        startPitch: null,
+        startMidi: null,
+        bpm: (song && song.tempo) || 100
+      };
+    }
+
+    const totalMeasures = fullSeq[fullSeq.length - 1].measure;
+    let maxMeasure = totalMeasures;
+    if (scope === "opening_4") maxMeasure = Math.min(4, totalMeasures);
+    else if (scope === "opening_8") maxMeasure = Math.min(8, totalMeasures);
+
+    let notes = fullSeq.filter(n => n.measure <= maxMeasure);
+    // Ensure a test phrase always has at least 4 notes if the song has them
+    if (notes.length < 4 && fullSeq.length >= 4) {
+      notes = fullSeq.slice(0, Math.min(8, fullSeq.length));
+    }
+    const lastMeasure = notes.length ? notes[notes.length - 1].measure : 0;
+
+    return {
+      notes,
+      scope,
+      measureCount: lastMeasure,
+      totalMeasures,
+      startPitch: notes[0] ? notes[0].pitch : null,
+      startMidi: notes[0] ? notes[0].midi : null,
+      bpm: (song && song.tempo) || 100
+    };
+  }
+
+  function _normalizePlayedMelodyInput(playedNotes) {
+    if (!Array.isArray(playedNotes)) return [];
+    const normalized = [];
+    for (let i = 0; i < playedNotes.length; i++) {
+      const item = playedNotes[i];
+      let midi = null;
+      let pitch = null;
+      let timeMs = null;
+
+      if (typeof item === "number" && isFinite(item)) {
+        midi = Math.round(item);
+        pitch = midiToPitch(midi);
+      } else if (typeof item === "string") {
+        const m = pitchToMidi(item);
+        if (typeof m === "number" && !isNaN(m)) {
+          midi = Math.round(m);
+          pitch = item;
+        }
+      } else if (item && typeof item === "object") {
+        if (typeof item.midi === "number" && isFinite(item.midi)) {
+          midi = Math.round(item.midi);
+          pitch = item.pitch || midiToPitch(midi);
+        } else if (typeof item.pitch === "string") {
+          const m = pitchToMidi(item.pitch);
+          if (typeof m === "number" && !isNaN(m)) {
+            midi = Math.round(m);
+            pitch = item.pitch;
+          }
+        }
+        if (typeof item.timeMs === "number" && isFinite(item.timeMs)) {
+          timeMs = item.timeMs;
+        }
+      }
+
+      if (midi !== null) {
+        normalized.push({
+          index: normalized.length,
+          midi,
+          pitch,
+          timeMs
+        });
+      }
+    }
+    return normalized;
+  }
+
+  function _discoverCandidateTranspositions(played, target, strictKey) {
+    if (strictKey) return [0];
+
+    const votes = new Map();
+    const addVote = (shift, weight) => {
+      if (shift < -24 || shift > 24) return;
+      votes.set(shift, (votes.get(shift) || 0) + weight);
+    };
+
+    const M = played.length;
+    const N = target.length;
+    for (let i = 0; i < M; i++) {
+      for (let j = 0; j < N; j++) {
+        const shift = played[i].midi - target[j].midi;
+        if (shift < -24 || shift > 24) continue;
+        let w = 1;
+        if (i + 1 < M && j + 1 < N) {
+          const dP = played[i + 1].midi - played[i].midi;
+          const dT = target[j + 1].midi - target[j].midi;
+          const dErr = Math.abs(dP - dT);
+          if (dErr === 0) w += 5;
+          else if (dErr === 1) w += 2;
+        }
+        if (i + 2 < M && j + 1 < N && (played[i + 2].midi - played[i].midi) === (target[j + 1].midi - target[j].midi)) {
+          w += 1.5;
+        }
+        if (i + 1 < M && j + 2 < N && (played[i + 1].midi - played[i].midi) === (target[j + 2].midi - target[j].midi)) {
+          w += 1.5;
+        }
+        addVote(shift, w);
+      }
+    }
+
+    const sorted = Array.from(votes.entries())
+      .sort((a, b) => (b[1] - a[1]) || (Math.abs(a[0]) - Math.abs(b[0])))
+      .slice(0, 8)
+      .map(entry => entry[0]);
+
+    const candidateSet = new Set([0, 12, -12, ...sorted]);
+    return Array.from(candidateSet);
+  }
+
+  function _alignMelodyWithShift(played, target, shift, alignmentMode) {
+    const M = played.length;
+    const N = target.length;
+    const GAP_EXTRA = -0.65;
+    const GAP_MISS = -0.65;
+
+    // Flat typed arrays for fast DP (<0.05ms per song)
+    const cols = N + 1;
+    const dp = new Float64Array((M + 1) * cols);
+    const trace = new Uint8Array((M + 1) * cols); // 1=diag, 2=up(extra), 3=left(miss)
+
+    for (let i = 1; i <= M; i++) {
+      dp[i * cols] = i * GAP_EXTRA;
+      trace[i * cols] = 2;
+    }
+    if (alignmentMode === "global") {
+      for (let j = 1; j <= N; j++) {
+        dp[j] = j * GAP_MISS;
+        trace[j] = 3;
+      }
+    }
+
+    for (let i = 1; i <= M; i++) {
+      const shiftedMidi = played[i - 1].midi - shift;
+      const rowOffset = i * cols;
+      const prevRowOffset = (i - 1) * cols;
+
+      for (let j = 1; j <= N; j++) {
+        const diff = Math.abs(shiftedMidi - target[j - 1].midi);
+        let sub = -0.65;
+        if (diff === 0) sub = 1.00;
+        else if (diff === 1) sub = 0.45;
+        else if (diff === 2) sub = 0.10;
+
+        const diag = dp[prevRowOffset + (j - 1)] + sub;
+        const up = dp[prevRowOffset + j] + GAP_EXTRA;
+        const left = dp[rowOffset + (j - 1)] + GAP_MISS;
+
+        if (diag >= left && diag >= up) {
+          dp[rowOffset + j] = diag;
+          trace[rowOffset + j] = 1;
+        } else if (left >= up) {
+          dp[rowOffset + j] = left;
+          trace[rowOffset + j] = 3;
+        } else {
+          dp[rowOffset + j] = up;
+          trace[rowOffset + j] = 2;
+        }
+      }
+    }
+
+    // Choose optimal ending column
+    let endJ = N;
+    let bestDpScore = dp[M * cols + N];
+    if (alignmentMode === "semi_global") {
+      bestDpScore = -Infinity;
+      for (let j = 1; j <= N; j++) {
+        const val = dp[M * cols + j];
+        if (val > bestDpScore + 1e-9) {
+          bestDpScore = val;
+          endJ = j;
+        }
+      }
+      if (bestDpScore === -Infinity) {
+        bestDpScore = dp[M * cols];
+        endJ = 0;
+      }
+    }
+
+    // Backtrack alignment path
+    const alignment = [];
+    let i = M;
+    let j = endJ;
+    while (i > 0 || (alignmentMode === "global" && j > 0)) {
+      const dir = trace[i * cols + j];
+      if (i > 0 && j > 0 && dir === 1) {
+        const p = played[i - 1];
+        const t = target[j - 1];
+        const semitoneError = (p.midi - shift) - t.midi;
+        const absErr = Math.abs(semitoneError);
+        const type = absErr === 0 ? "exact" : (absErr <= 2 ? "close" : "wrong");
+        alignment.push({
+          type,
+          playedIndex: p.index,
+          playedMidi: p.midi,
+          playedPitch: p.pitch,
+          playedTimeMs: p.timeMs,
+          targetIndex: t.index,
+          targetMidi: t.midi,
+          targetPitch: t.pitch,
+          targetMeasure: t.measure,
+          targetOnsetBeat: t.onsetBeat,
+          targetLyric: t.lyric || "",
+          semitoneError,
+          rawDelta: p.midi - t.midi
+        });
+        i--;
+        j--;
+      } else if (j > 0 && (i === 0 || dir === 3)) {
+        const t = target[j - 1];
+        alignment.push({
+          type: "missed",
+          playedIndex: null,
+          playedMidi: null,
+          playedPitch: null,
+          playedTimeMs: null,
+          targetIndex: t.index,
+          targetMidi: t.midi,
+          targetPitch: t.pitch,
+          targetMeasure: t.measure,
+          targetOnsetBeat: t.onsetBeat,
+          targetLyric: t.lyric || "",
+          semitoneError: null,
+          rawDelta: null
+        });
+        j--;
+      } else {
+        const p = played[i - 1];
+        alignment.push({
+          type: "extra",
+          playedIndex: p.index,
+          playedMidi: p.midi,
+          playedPitch: p.pitch,
+          playedTimeMs: p.timeMs,
+          targetIndex: null,
+          targetMidi: null,
+          targetPitch: null,
+          targetMeasure: null,
+          targetOnsetBeat: null,
+          targetLyric: "",
+          semitoneError: null,
+          rawDelta: null
+        });
+        i--;
+      }
+    }
+
+    alignment.reverse();
+    return { dpScore: bestDpScore, alignment, shift };
+  }
+
+  function _computeRhythmSimilarity(alignment) {
+    const pairs = alignment.filter(a =>
+      a.playedMidi !== null &&
+      a.targetMidi !== null &&
+      typeof a.playedTimeMs === "number" &&
+      isFinite(a.playedTimeMs) &&
+      typeof a.targetOnsetBeat === "number" &&
+      isFinite(a.targetOnsetBeat)
+    );
+    if (pairs.length < 3) {
+      return { available: false, rhythmScore: null, estimatedBpm: null };
+    }
+
+    const playedIois = [];
+    const targetIois = [];
+    const bpms = [];
+
+    for (let k = 0; k < pairs.length - 1; k++) {
+      const dtMs = pairs[k + 1].playedTimeMs - pairs[k].playedTimeMs;
+      const dBeat = pairs[k + 1].targetOnsetBeat - pairs[k].targetOnsetBeat;
+      if (dtMs > 30 && dtMs < 10000 && dBeat > 0.05) {
+        playedIois.push(dtMs);
+        targetIois.push(dBeat);
+        const instBpm = (dBeat / (dtMs / 1000)) * 60;
+        if (instBpm >= 25 && instBpm <= 320) bpms.push(instBpm);
+      }
+    }
+
+    if (playedIois.length < 2) {
+      return { available: false, rhythmScore: null, estimatedBpm: null };
+    }
+
+    const geomMean = (arr) => {
+      let logSum = 0;
+      for (let i = 0; i < arr.length; i++) logSum += Math.log(Math.max(1e-6, arr[i]));
+      return Math.exp(logSum / arr.length);
+    };
+
+    const median = (arr) => {
+      const s = [...arr].sort((a, b) => a - b);
+      const mid = Math.floor(s.length / 2);
+      return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+    };
+
+    const refPlayed = geomMean(playedIois);
+    const refTarget = geomMean(targetIois);
+    if (refPlayed <= 0 || refTarget <= 0) {
+      return { available: false, rhythmScore: null, estimatedBpm: null };
+    }
+
+    let simSum = 0;
+    for (let k = 0; k < playedIois.length; k++) {
+      const normP = playedIois[k] / refPlayed;
+      const normT = targetIois[k] / refTarget;
+      const ratio = normP / normT;
+      const logErr = Math.abs(Math.log2(Math.max(0.05, ratio)));
+      simSum += Math.exp(-logErr * 1.35);
+    }
+
+    const rhythmScore = Math.max(0, Math.min(100, Math.round((simSum / playedIois.length) * 100)));
+    const estimatedBpm = bpms.length ? Math.round(median(bpms)) : null;
+
+    return { available: true, rhythmScore, estimatedBpm };
+  }
+
+  function _gradeFromTuneScore(score) {
+    if (score >= 95) return "S";
+    if (score >= 85) return "A";
+    if (score >= 72) return "B";
+    if (score >= 55) return "C";
+    return "D";
+  }
+
+  function _verdictFromTuneResult(overallScore, keyMatchType, transpositionLabel) {
+    if (overallScore >= 95) {
+      return keyMatchType === "exact_pitch"
+        ? "Spot-on rendition in the exact original key!"
+        : `Spot-on melody! (${transpositionLabel})`;
+    }
+    if (overallScore >= 85) {
+      return "Very close match — just a few tiny pitch or timing nuances.";
+    }
+    if (overallScore >= 72) {
+      return "Recognizable tune — check the amber & red notes in the diff to polish it.";
+    }
+    if (overallScore >= 55) {
+      return "Partial match — the contour is getting there, try listening once and retesting.";
+    }
+    return "Distant match — keep playing a few more notes or preview the melody.";
+  }
+
+  /**
+   * Compares a player's sequence of played notes against a catalog song (or pre-extracted sequence).
+   * Supports key-independent transposition matching, optional tempo-independent rhythm scoring,
+   * exact-key bonuses, and semi-global (Free Match) or global (Recall Test) alignment.
+   *
+   * @param {Array} playedNotes - Array of `{ midi, pitch, timeMs }` (or pitch strings / MIDI numbers)
+   * @param {Object|Array} songOrSeq - Catalog song object or melody array from `extractSongMelodySequence`
+   * @param {Object} [options={}]
+   * @param {boolean} [options.strictKey=false] - Require exact key/pitch (`shift === 0`)
+   * @param {boolean} [options.includeRhythm=true] - Incorporate tempo-independent IOI rhythm score
+   * @param {string} [options.alignmentMode="semi_global"] - `"semi_global"` (Free Match) or `"global"` (Recall Test)
+   * @returns {Object} Detailed similarity result & note-by-note alignment diff
+   */
+  function compareMelodyToSong(playedNotes, songOrSeq, options = {}) {
+    const strictKey = Boolean(options.strictKey);
+    const includeRhythm = options.includeRhythm !== false;
+    const alignmentMode = options.alignmentMode === "global" ? "global" : "semi_global";
+
+    const played = _normalizePlayedMelodyInput(playedNotes);
+    const song = Array.isArray(songOrSeq) ? null : songOrSeq;
+    const target = Array.isArray(songOrSeq)
+      ? songOrSeq
+      : extractSongMelodySequence(songOrSeq);
+
+    if (!played.length || !target.length) {
+      return {
+        songId: song ? song.id : null,
+        title: song ? song.title : "",
+        category: song ? (song.category || "") : "",
+        overallScore: 0,
+        baseScore: 0,
+        melodyScore: 0,
+        noteScore: 0,
+        intervalScore: 0,
+        rhythmScore: null,
+        rhythmAvailable: false,
+        estimatedBpm: null,
+        keyBonus: 0,
+        keyMatchType: "none",
+        transpositionShift: 0,
+        transpositionLabel: "Exact Key",
+        confidence: 0,
+        grade: "D",
+        verdict: "Play a few notes to start matching.",
+        matchedNoteCount: 0,
+        exactCount: 0,
+        closeCount: 0,
+        wrongCount: 0,
+        missedCount: target.length,
+        extraCount: played.length,
+        playedCount: played.length,
+        targetCount: target.length,
+        matchedStartIndex: 0,
+        matchedEndIndex: 0,
+        matchedMeasureStart: null,
+        matchedMeasureEnd: null,
+        matchedMeasureRange: "",
+        alignment: []
+      };
+    }
+
+    const candidates = _discoverCandidateTranspositions(played, target, strictKey);
+    let best = null;
+
+    for (let c = 0; c < candidates.length; c++) {
+      const shift = candidates[c];
+      const aligned = _alignMelodyWithShift(played, target, shift, alignmentMode);
+      // Slight tie-break bonus favoring exact key (0) and octave multiples
+      const tieBonus = shift === 0 ? 0.06 : (shift % 12 === 0 ? 0.03 : 0);
+      const rankMetric = aligned.dpScore + tieBonus;
+      if (!best || rankMetric > best.rankMetric) {
+        best = { ...aligned, rankMetric };
+      }
+    }
+
+    const alignment = best.alignment;
+    const shift = best.shift;
+
+    let exactCount = 0;
+    let close1Count = 0;
+    let close2Count = 0;
+    let wrongCount = 0;
+    let missedCount = 0;
+    let extraCount = 0;
+
+    let firstTargetIdx = null;
+    let lastTargetIdx = null;
+    let firstMeasure = null;
+    let lastMeasure = null;
+
+    for (let k = 0; k < alignment.length; k++) {
+      const step = alignment[k];
+      if (step.targetIndex !== null) {
+        if (firstTargetIdx === null) firstTargetIdx = step.targetIndex;
+        lastTargetIdx = step.targetIndex;
+      }
+      if (step.targetMeasure !== null) {
+        if (firstMeasure === null) firstMeasure = step.targetMeasure;
+        lastMeasure = step.targetMeasure;
+      }
+
+      if (step.type === "exact") exactCount++;
+      else if (step.type === "close") {
+        if (Math.abs(step.semitoneError) === 1) close1Count++;
+        else close2Count++;
+      } else if (step.type === "wrong") wrongCount++;
+      else if (step.type === "missed") missedCount++;
+      else if (step.type === "extra") extraCount++;
+    }
+
+    const closeCount = close1Count + close2Count;
+    const earnedPoints = exactCount * 1.0 + close1Count * 0.50 + close2Count * 0.20;
+    const totalSlots = alignmentMode === "global"
+      ? Math.max(target.length, alignment.length)
+      : Math.max(1, alignment.length);
+    const noteScore = Math.max(0, Math.min(100, Math.round((earnedPoints / totalSlots) * 100)));
+
+    // Relative interval contour accuracy
+    const paired = alignment.filter(a => a.playedMidi !== null && a.targetMidi !== null);
+    let intervalScore = noteScore;
+    if (paired.length >= 2) {
+      let intervalPoints = 0;
+      for (let k = 0; k < paired.length - 1; k++) {
+        const dP = paired[k + 1].playedMidi - paired[k].playedMidi;
+        const dT = paired[k + 1].targetMidi - paired[k].targetMidi;
+        const err = Math.abs(dP - dT);
+        if (err === 0) intervalPoints += 1.0;
+        else if (err === 1) intervalPoints += 0.55;
+        else if (err === 2 && Math.sign(dP) === Math.sign(dT)) intervalPoints += 0.25;
+      }
+      const intervalDenom = alignmentMode === "global"
+        ? Math.max(1, Math.max(target.length - 1, played.length - 1))
+        : Math.max(1, played.length - 1);
+      intervalScore = Math.max(0, Math.min(100, Math.round((intervalPoints / intervalDenom) * 100)));
+    } else if (played.length >= 2) {
+      intervalScore = 0;
+    }
+
+    const melodyScore = played.length === 1
+      ? noteScore
+      : Math.max(0, Math.min(100, Math.round(0.75 * noteScore + 0.25 * intervalScore)));
+
+    // Tempo-independent rhythm similarity
+    const rhythmInfo = includeRhythm
+      ? _computeRhythmSimilarity(alignment)
+      : { available: false, rhythmScore: null, estimatedBpm: null };
+
+    // Confidence damping for very short queries in Free Match mode
+    let confidence = 1.0;
+    if (alignmentMode === "semi_global") {
+      if (played.length === 1) confidence = 0.35;
+      else if (played.length === 2) confidence = 0.55;
+      else if (played.length === 3) confidence = 0.78;
+      else if (played.length === 4) confidence = 0.90;
+    }
+
+    const rawBase = (includeRhythm && rhythmInfo.available)
+      ? (0.78 * melodyScore + 0.22 * rhythmInfo.rhythmScore)
+      : melodyScore;
+    const baseScore = Math.max(0, Math.min(100, Math.round(rawBase * confidence)));
+
+    // Exact-key bonus (only awarded when the melody actually has meaningful alignment)
+    let keyMatchType = "transposed";
+    let keyBonus = 0;
+    if (shift === 0) {
+      keyMatchType = "exact_pitch";
+      keyBonus = melodyScore >= 35 ? 5 : 0;
+    } else if (shift % 12 === 0) {
+      keyMatchType = "exact_key_octave";
+      keyBonus = melodyScore >= 35 ? 3 : 0;
+    }
+
+    const overallScore = Math.max(0, Math.min(100, Math.round(baseScore + keyBonus)));
+    const transpositionLabel = formatTranspositionLabel(shift);
+    const grade = _gradeFromTuneScore(overallScore);
+    const verdict = _verdictFromTuneResult(overallScore, keyMatchType, transpositionLabel);
+
+    const matchedMeasureRange = (firstMeasure !== null && lastMeasure !== null)
+      ? (firstMeasure === lastMeasure ? `Bar ${firstMeasure}` : `Bars ${firstMeasure}–${lastMeasure}`)
+      : "";
+
+    return {
+      songId: song ? song.id : null,
+      title: song ? song.title : "",
+      category: song ? (song.category || "") : "",
+      overallScore,
+      baseScore,
+      melodyScore,
+      noteScore,
+      intervalScore,
+      rhythmScore: rhythmInfo.rhythmScore,
+      rhythmAvailable: rhythmInfo.available,
+      estimatedBpm: rhythmInfo.estimatedBpm,
+      keyBonus,
+      keyMatchType,
+      transpositionShift: shift,
+      transpositionLabel,
+      confidence,
+      grade,
+      verdict,
+      matchedNoteCount: exactCount + closeCount,
+      exactCount,
+      closeCount,
+      wrongCount,
+      missedCount,
+      extraCount,
+      playedCount: played.length,
+      targetCount: target.length,
+      matchedStartIndex: firstTargetIdx !== null ? firstTargetIdx : 0,
+      matchedEndIndex: lastTargetIdx !== null ? lastTargetIdx : 0,
+      matchedMeasureStart: firstMeasure,
+      matchedMeasureEnd: lastMeasure,
+      matchedMeasureRange,
+      alignment
+    };
+  }
+
+  /**
+   * Ranks catalog songs by similarity to a played melody sequence.
+   *
+   * @param {Array} playedNotes - Player's played notes
+   * @param {Array<Object>} songs - Catalog songs (e.g. `window.songDatabase`)
+   * @param {Object} [options={}]
+   * @param {number} [options.limit=8] - Maximum ranked results to return
+   * @param {boolean} [options.strictKey=false]
+   * @param {boolean} [options.includeRhythm=true]
+   * @returns {Array<Object>}
+   */
+  function rankMatchingSongs(playedNotes, songs, options = {}) {
+    if (!Array.isArray(songs) || !songs.length) return [];
+    const normalizedPlayed = _normalizePlayedMelodyInput(playedNotes);
+    if (!normalizedPlayed.length) return [];
+
+    const limit = typeof options.limit === "number" && options.limit > 0 ? options.limit : 8;
+    const compareOpts = {
+      strictKey: Boolean(options.strictKey),
+      includeRhythm: options.includeRhythm !== false,
+      alignmentMode: "semi_global"
+    };
+
+    const results = [];
+    for (let s = 0; s < songs.length; s++) {
+      const song = songs[s];
+      if (!song || (!song.rh && !song.lh)) continue;
+      const res = compareMelodyToSong(normalizedPlayed, song, compareOpts);
+      results.push(res);
+    }
+
+    results.sort((a, b) => {
+      if (b.overallScore !== a.overallScore) return b.overallScore - a.overallScore;
+      if (b.melodyScore !== a.melodyScore) return b.melodyScore - a.melodyScore;
+      if (b.exactCount !== a.exactCount) return b.exactCount - a.exactCount;
+      if (b.keyBonus !== a.keyBonus) return b.keyBonus - a.keyBonus;
+      if (Math.abs(a.transpositionShift) !== Math.abs(b.transpositionShift)) {
+        return Math.abs(a.transpositionShift) - Math.abs(b.transpositionShift);
+      }
+      return (a.matchedStartIndex || 0) - (b.matchedStartIndex || 0);
+    });
+
+    return results.slice(0, limit);
+  }
+
   return {
     NOTE_NAMES_SHARP,
     NOTE_NAMES_FLAT,
@@ -5249,7 +6025,12 @@
     validateSongEncoding,
     ARCADE_NOTE_POOLS,
     evaluateNoteProximity,
-    pickArcadeTargetNote
+    pickArcadeTargetNote,
+    formatTranspositionLabel,
+    extractSongMelodySequence,
+    extractSongPhrase,
+    compareMelodyToSong,
+    rankMatchingSongs
   };
 });
 
