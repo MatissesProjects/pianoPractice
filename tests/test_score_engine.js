@@ -4195,6 +4195,8 @@ const {
 
   // Verify vocal-studio/ parses Piano Practice Lab's real 80-song catalog cleanly
   const VocalExercises = require("../vocal-studio/js/vocal-exercises.js");
+  const VocalTheory = require("../vocal-studio/js/vocal-theory.js");
+  const PitchEngine = require("../vocal-studio/js/pitch-engine.js");
   const songDb = require("../songs.js");
   const merged = VocalExercises.mergeVocalSongCatalog(songDb);
   assert.ok(merged.length >= songDb.length, "Merged vocal catalog must include all 80 Piano Practice Lab songs");
@@ -4202,6 +4204,67 @@ const {
     const parsed = VocalExercises.parseVocalSong(s, { rangeLowMidi: 48, rangeHighMidi: 72 });
     assert.ok(parsed.notes.length >= 4, `Vocal Studio must parse real song "${s.id}" cleanly`);
   });
+
+  // Verify Sing / Hum Microphone integration in Tune Test (sing transposed Ode to Joy via telemetry)
+  assert.ok(html.includes('id="tuneMicToggleBtn"') && html.includes('id="tuneVocalMonitorBar"'), "Tune Test must expose Sing/Hum Mic toggle & live vocal monitor strip");
+  const vm = require("vm");
+  const mockEls = new Map();
+  const getMockEl = (id) => {
+    if (!mockEls.has(id)) {
+      const cls = new Set();
+      mockEls.set(id, {
+        id, value: "", checked: id === "tuneIncludeRhythmToggle", textContent: "", innerHTML: "", style: {},
+        classList: { toggle: (c, f) => (f ? cls.add(c) : cls.delete(c)) },
+        addEventListener() {}, setAttribute() {}, querySelector: () => null, querySelectorAll: () => []
+      });
+    }
+    return mockEls.get(id);
+  };
+  const singSandbox = {
+    window: null,
+    MusicTheory,
+    songDatabase: songDb,
+    VocalStudioModules: { VocalTheory, PitchEngine },
+    localStorage: { getItem: () => null, setItem: () => {} },
+    document: { getElementById: getMockEl, querySelector: () => null, querySelectorAll: () => [] },
+    performance: { now: () => Date.now() },
+    highlightPlaybackKey: () => {},
+    playTone: () => {},
+    initAudio: () => {},
+    isSynthAudioEnabled: () => true,
+    setTimeout, clearTimeout, console, Math, Date, Set, Map, Array, JSON
+  };
+  singSandbox.window = singSandbox;
+  vm.createContext(singSandbox);
+  vm.runInContext(scripts["js/tune-test.js"], singSandbox, { filename: "js/tune-test.js" });
+  singSandbox.TuneTestLab.init();
+
+  // Simulate singing Ode to Joy transposed up a P5 (B4 B4 C5 D5 D5 C5 B4 A4) with brief breath gaps
+  const sungMidis = [71, 71, 72, 74, 74, 72, 71, 69];
+  let simT = 1000;
+  sungMidis.forEach(m => {
+    for (let f = 0; f < 7; f++) {
+      singSandbox.TuneTestLab.ingestVocalTelemetry({
+        voiced: true,
+        centerMidi: m + 0.04,
+        centerNoteInfo: VocalTheory.freqToNoteInfo(VocalTheory.midiToFreq(m + 0.04)),
+        rms: 0.16,
+        stabilityCents: 4,
+        timestampMs: simT
+      });
+      simT += 25;
+    }
+    // Brief breath separation between sung syllables
+    for (let g = 0; g < 3; g++) {
+      singSandbox.TuneTestLab.ingestVocalTelemetry({ voiced: false, rms: 0.001, timestampMs: simT });
+      simT += 30;
+    }
+  });
+  const sungState = singSandbox.TuneTestLab.getState();
+  assert.strictEqual(sungState.freeNotes.length, 8, `Singing 8 notes must segment into 8 discrete notes (got ${sungState.freeNotes.length})`);
+  assert.strictEqual(sungState.freeResults[0].songId, "ode-to-joy", "Sung transposed Ode to Joy must match #1 in Tune Test");
+  assert.strictEqual(sungState.freeResults[0].overallScore, 100);
+  assert.ok(getMockEl("tuneSpotlightCard").innerHTML.includes("Vocal Tuning"), "Spotlight card must display Vocal Tuning ±¢ for sung takes");
 
   assertValidProjectScripts("Test 49");
   assertDomIdIntegrity();

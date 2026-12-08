@@ -123,4 +123,42 @@ console.log("=== Running Vocal Studio DSP Pitch Engine Tests ===");
   console.log("✔ DSP Test 4: Octave-jump hysteresis & vibrato pitch-center/rate/depth passed");
 }
 
+// Test 5: VocalNoteSegmenter (vibrato tolerance, glide rejection & repeated-note re-articulation)
+{
+  const seg = new PitchEngine.VocalNoteSegmenter({ minNoteMs: 100, hysteresisCents: 65, silenceGapMs: 50 });
+  const emitted = [];
+
+  // 1) Sing E4 (MIDI 64) for 260ms with ±30¢ vibrato -> must emit ONLY 1 note
+  let t = 1000;
+  for (let i = 0; i < 14; i++) {
+    const vib = 0.3 * Math.sin(i * 0.9);
+    const ev = seg.process({ voiced: true, centerMidi: 64 + vib, rms: 0.15, timestampMs: t });
+    if (ev) emitted.push(ev);
+    t += 20;
+  }
+  assert.strictEqual(emitted.length, 1, `Vibrato-sustained E4 must emit exactly 1 note (got ${emitted.length})`);
+  assert.strictEqual(emitted[0].pitch, "E4");
+
+  // 2) Re-articulate same pitch E4 via RMS dip + re-attack ("la-la" without full silence)
+  seg.process({ voiced: true, centerMidi: 64, rms: 0.04, timestampMs: t }); t += 20;
+  seg.process({ voiced: true, centerMidi: 64, rms: 0.03, timestampMs: t }); t += 20;
+  const reEv = seg.process({ voiced: true, centerMidi: 64, rms: 0.16, timestampMs: t }); t += 20;
+  if (reEv) emitted.push(reEv);
+  assert.strictEqual(emitted.length, 2, "RMS dip + re-attack on same pitch must emit repeated E4");
+  assert.strictEqual(emitted[1].rearticulated, true);
+
+  // 3) Brief 40ms pitch glide through F4 (MIDI 65) on the way to G4 (MIDI 67) -> F4 must NOT emit
+  seg.process({ voiced: true, centerMidi: 65, rms: 0.14, timestampMs: t }); t += 20;
+  seg.process({ voiced: true, centerMidi: 65, rms: 0.14, timestampMs: t }); t += 20;
+  for (let i = 0; i < 8; i++) {
+    const ev = seg.process({ voiced: true, centerMidi: 67, rms: 0.15, timestampMs: t });
+    if (ev) emitted.push(ev);
+    t += 20;
+  }
+  assert.strictEqual(emitted.length, 3, `Short glide through F4 must be ignored, landing cleanly on G4 (got ${emitted.map(e => e.pitch).join(",")})`);
+  assert.strictEqual(emitted[2].pitch, "G4");
+
+  console.log("✔ DSP Test 5: VocalNoteSegmenter vibrato hold, glide filtering & repeated-note re-articulation passed");
+}
+
 console.log("=== ALL VOCAL STUDIO DSP TESTS PASSED! ===");

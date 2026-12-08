@@ -37,7 +37,8 @@
   - [x] Persist settings, custom bounds, and vocal range in `localStorage`
 
 - [x] **Milestone 5: Verification, Pull-Out Audit, Host Integration & Clean Local Commits**
-  - [x] Run full Node.js test suite (`node vocal-studio/tests/run_all.js`) — 100% pass
+  - [x] Run full Node.js test suite (`node vocal-studio/tests/run_all.js`) — 100% pass (9/9)
   - [x] Verify zero upward relative dependencies (`../`) for clean pull-out portability
-  - [x] Embed cleanly as the `🎤 Vocal Studio` tab inside Piano Practice Lab (`index.html`, `js/edu-modes.js`) passing all 80 catalog songs (`Test 49` passing — 75/75 host tests + 8/8 Vocal Studio tests)
+  - [x] Embed cleanly as the `🎤 Vocal Studio` tab inside Piano Practice Lab (`index.html`, `js/edu-modes.js`) passing all 80 catalog songs (`Test 49` passing — 75/75 host tests + 9/9 Vocal Studio tests)
+  - [x] Add `VocalNoteSegmenter`, singing-tuned DSP thresholds, Mic Boost (`1.0x–4.0x`), `MediaRecorder` "Hear My Voice" playback, Breath Support & Clean Attack coaching, and Sing/Hum Mic mode inside Tune Test
   - [x] Update `PLAN_TRACKING.md` and commit changes in clean logical chunks (local only, no push)

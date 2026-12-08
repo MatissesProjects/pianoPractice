@@ -684,6 +684,16 @@
   - [x] **Piano Practice Lab Tab Integration & Automated Verification (`index.html`, `js/edu-modes.js`, `vocal-studio/tests/run_all.js`, `tests/test_score_engine.js` Test 49)**:
     - [x] Mounted `🎤 Vocal Studio` (`#panelVocalStudio`) inside Piano Practice Lab passing the full 80-song `songDatabase` with automatic mic stop on tab switch while keeping zero upward `../` dependencies inside `vocal-studio/` — **8/8 Vocal Studio tests + 75/75 Piano Practice Lab tests passing**.
 
+- [x] **Milestone 52: Sing-to-Match Tune Test, Vocal Note Segmentation, Mic Boost & "Hear My Singing" Playback**
+  - [x] **Singing-Tuned DSP & Vocal Note Segmentation (`vocal-studio/js/pitch-engine.js`, `vocal-audio.js`, `vocal-bounds.js`)**:
+    - [x] Tuned YIN singing thresholds (`rmsGate = 0.005`, `yinThreshold = 0.20`, `minClarity = 0.72`), added a `1.0x–4.0x` Mic Boost `GainNode` in `VocalAudioEngine`, and added `MediaRecorder` voice capture + playback (`startVoiceRecording` / `stopVoiceRecording` / `playLastVoiceRecording`).
+    - [x] Added `VocalNoteSegmenter` converting 60 FPS continuous vocal pitch telemetry into crisp discrete sung notes (vibrato-tolerant pitch lock, short-glide rejection, and repeated-note re-articulation via silence gap OR RMS envelope dip + re-attack).
+    - [x] Added **Breath Support Steadiness** and **Clean Attack (Anti-Scoop)** scoring + coaching tips in `summarizeVocalSession()`, plus live Boost/Gate sliders, auto-mic start on Warmups & Song Sing-Along, and **🎧 Hear My Voice** playback in `vocal-studio/js/vocal-app.js`.
+  - [x] **Sing / Hum Microphone Mode in Tune Test (`index.html`, `styles.css`, `js/tune-test.js`, `js/edu-modes.js`)**:
+    - [x] Added `🎙️ Sing / Hum (Mic)` toggle (`#tuneMicToggleBtn`), live singing monitor bar (`#tuneVocalMonitorBar` with detected pitch, cents, input level, note-lock progress, boost slider, and **🎧 Hear My Singing**), and **Vocal Tuning (±¢)** readout in Free Tune Matcher & Recall Test reports.
+  - [x] **Automated Test Coverage (`vocal-studio/tests/test_pitch_engine.js` DSP Test 5, `test_bounds_and_theory.js`, `tests/test_score_engine.js` Test 49)**:
+    - [x] Verified vibrato-sustained note segmentation, glide rejection, repeated-note re-articulation, breath/attack quality scoring, and headless VM simulation of singing transposed *Ode to Joy* into Tune Test — **9/9 Vocal Studio tests + 75/75 Piano Practice Lab tests passing**.
+
 
 
 

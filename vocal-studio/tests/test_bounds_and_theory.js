@@ -74,12 +74,14 @@ console.log("=== Running Vocal Studio Theory, Bounds, Exercises & Portability Te
   assert.strictEqual(lockState.locked, true, "Steady in-bounds hold must lock after holdMs");
   assert.strictEqual(lockState.lockResult.quality, "perfect");
 
-  // Session Report & Flat Bias Coaching
-  const flatSamples = Array.from({ length: 20 }, () => ({
+  // Session Report & Flat Bias + Breath Support + Clean Attack Coaching
+  const flatSamples = Array.from({ length: 20 }, (_, i) => ({
     cents: -14,
     absCents: 14,
     inBounds: true,
     isPerfect: false,
+    rms: 0.18 + (i % 2 === 0 ? 0.01 : -0.01),
+    isOnset: i < 4,
     stabilityCents: 6,
     vibratoRateHz: 5.4,
     vibratoDepthCents: 26
@@ -89,6 +91,8 @@ console.log("=== Running Vocal Studio Theory, Bounds, Exercises & Portability Te
   assert.strictEqual(report.signedBiasCents, -14);
   assert.ok(report.biasLabel.includes("flat"), "Report must detect flat singing tendency");
   assert.strictEqual(report.qualifiedTier.id, "intermediate", "14¢ MAE with 100% in-bounds qualifies for Intermediate");
+  assert.ok(typeof report.breathSupportScore === "number" && report.breathSupportScore >= 85, `Steady RMS must yield high breathSupportScore (got ${report.breathSupportScore})`);
+  assert.ok(typeof report.attackScore === "number" && report.attackScore >= 75, `Clean onsets must yield high attackScore (got ${report.attackScore})`);
   assert.ok(report.coachingTips.some(t => t.toLowerCase().includes("flat")), "Coaching must advise on flat bias");
 
   console.log("✔ Bounds Test 2: Novice->Pro tiers, Custom bounds, hold-lock & session coaching report passed");
