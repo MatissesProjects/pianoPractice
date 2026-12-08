@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Piano Practice Lab & Interactive Score Reader</title>
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="vocal-studio/styles.css">
 </head>
 <body>
   <div class="container">
@@ -100,6 +101,10 @@
       <button class="mode-nav-btn" data-mode="tune-test">
         <span class="mode-icon">🔍</span>
         <span class="mode-name">Tune Test</span>
+      </button>
+      <button class="mode-nav-btn" data-mode="vocal-studio">
+        <span class="mode-icon">🎤</span>
+        <span class="mode-name">Vocal Studio</span>
       </button>
     </nav>
 
@@ -1478,6 +1483,11 @@
       </div>
     </div>
 
+    <!-- 9. VOCAL PITCH & INTONATION STUDIO PANEL (Embedded Pull-Out-Ready Module) -->
+    <div id="panelVocalStudio" class="edu-view-panel">
+      <div id="vocalStudioMountHost"></div>
+    </div>
+
     <!-- SHARED PERSISTENT BOTTOM DOCK (Across all educational modes) -->
     <div class="shared-piano-dock" id="sharedPianoDock">
       <!-- SHIFTABLE PIANO KEYBOARD SECTION (C2 - C5 BY DEFAULT) -->
@@ -1823,6 +1833,13 @@
   <script src="js/games/tetris.js"></script>
   <script src="js/games/snake.js"></script>
   <script src="js/tune-test.js"></script>
+  <script src="vocal-studio/js/vocal-theory.js"></script>
+  <script src="vocal-studio/js/pitch-engine.js"></script>
+  <script src="vocal-studio/js/vocal-bounds.js"></script>
+  <script src="vocal-studio/js/vocal-exercises.js"></script>
+  <script src="vocal-studio/js/vocal-audio.js"></script>
+  <script src="vocal-studio/js/vocal-visualizer.js"></script>
+  <script src="vocal-studio/js/vocal-app.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

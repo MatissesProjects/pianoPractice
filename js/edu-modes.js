@@ -49,7 +49,8 @@ function initModeNavigation() {
     "rhythm": document.getElementById("panelRhythm"),
     "theory": document.getElementById("panelTheory"),
     "arcade": document.getElementById("panelArcade"),
-    "tune-test": document.getElementById("panelTuneTest")
+    "tune-test": document.getElementById("panelTuneTest"),
+    "vocal-studio": document.getElementById("panelVocalStudio")
   };
 
   navButtons.forEach(btn => {
@@ -83,6 +84,11 @@ function initModeNavigation() {
           window.TuneTestLab.stopAudition();
         }
       }
+      if (activeEducationalMode === "vocal-studio") {
+        if (window._pianoVocalStudioInstance && typeof window._pianoVocalStudioInstance.stopMic === "function") {
+          window._pianoVocalStudioInstance.stopMic();
+        }
+      }
 
       activeEducationalMode = targetMode;
 
@@ -112,6 +118,14 @@ function initModeNavigation() {
       } else if (targetMode === "theory") {
         renderCircleOfFifthsSvg();
         if (typeof renderBootcampModule === "function") renderBootcampModule();
+      } else if (targetMode === "vocal-studio") {
+        const hostEl = document.getElementById("vocalStudioMountHost");
+        if (hostEl && !window._pianoVocalStudioInstance && window.VocalStudio && typeof window.VocalStudio.mount === "function") {
+          window._pianoVocalStudioInstance = window.VocalStudio.mount(hostEl, {
+            songs: typeof songDatabase !== "undefined" ? songDatabase : [],
+            theme: "dark"
+          });
+        }
       }
     });
   });
