@@ -1382,10 +1382,17 @@
           <div class="tune-capture-card">
             <div class="tune-capture-topbar">
               <div class="tune-status-wrap">
-                <span id="tuneFreeStatusPill" class="tune-status-pill is-listening">🎙️ Listening — play notes below!</span>
-                <span id="tuneFreeNoteCountBadge" class="tune-count-badge">0 notes played</span>
+                <span id="tuneFreeStatusPill" class="tune-status-pill is-listening">🎙️ Listening — play or sing notes!</span>
+                <span id="tuneFreeNoteCountBadge" class="tune-count-badge">0 notes</span>
+                <span id="tuneQuietStatusBadge" class="tune-quiet-badge" style="display:none;"></span>
               </div>
               <div class="tune-capture-actions">
+                <select id="tuneAutoResetSelect" class="arcade-select" aria-label="Auto-Reset After Quiet" title="Lock found songs and auto-reset for next tune after a pause of quiet">
+                  <option value="0">⏱️ Quiet Auto-Reset: Off</option>
+                  <option value="1500">⏱️ Quiet Reset: 1.5s</option>
+                  <option value="2500" selected>⏱️ Quiet Reset: 2.5s</option>
+                  <option value="4000">⏱️ Quiet Reset: 4.0s</option>
+                </select>
                 <button type="button" id="tuneFreePauseBtn" class="range-shift-btn" title="Pause or resume note capture">⏸ Pause</button>
                 <button type="button" id="tuneFreeUndoBtn" class="range-shift-btn" title="Remove the last played note">↩ Undo</button>
                 <button type="button" id="tuneFreePlayMineBtn" class="range-shift-btn" title="Play back your captured melody">🔊 Play Mine</button>
@@ -1423,6 +1430,24 @@
                 <div class="tune-leaderboard-empty">Matches will appear here as soon as you play at least 3 notes.</div>
               </div>
             </div>
+          </div>
+
+          <!-- Browseable Catalog of All Existing Songs -->
+          <div id="tuneCatalogSection" class="tune-catalog-card">
+            <div class="tune-catalog-header">
+              <div>
+                <h3>📚 Existing Songs You Can Sing or Play</h3>
+                <p class="tune-catalog-sub">Browse all songs the finder searches — hear any hook, jump into a Recall Test, or open the sheet music.</p>
+              </div>
+              <div class="tune-catalog-controls">
+                <input type="search" id="tuneCatalogSearchInput" class="tune-catalog-search" placeholder="Search songs or lyrics…" aria-label="Search existing songs">
+                <select id="tuneCatalogCategorySelect" class="arcade-select" aria-label="Filter catalog songs by category">
+                  <option value="all">All Categories</option>
+                </select>
+                <span id="tuneCatalogCountBadge" class="tune-count-badge">0 songs</span>
+              </div>
+            </div>
+            <div id="tuneCatalogGrid" class="tune-catalog-grid"></div>
           </div>
         </div>
 

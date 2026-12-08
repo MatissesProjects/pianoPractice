@@ -19,6 +19,14 @@
     freeNotes: [],            // [{ midi, pitch, timeMs }]
     freeResults: [],          // ranked matches from MusicTheory.rankMatchingSongs
     selectedMatchSongId: null,
+    autoResetQuietMs: 2500,   // Quiet duration before locking match & arming auto-reset (0 = Off)
+    freeLastActivityMs: null,
+    freePendingAutoReset: false,
+    quietPollTimer: null,
+
+    // Visible Song Catalog browser state
+    catalogSearch: "",
+    catalogCategory: "all",
 
     // Recall Test state
     recallCategory: "all",
@@ -406,6 +414,9 @@
     const listEl = document.getElementById("tuneLeaderboardList");
     if (!listEl) return;
 
+    // Highlight current top match inside the visible catalog browser too
+    renderTuneCatalog();
+
     if (!state.freeResults.length) {
       listEl.innerHTML = `<div class="tune-leaderboard-empty">Matches will appear here as soon as you play at least 3 notes.</div>`;
       return;
@@ -508,15 +519,203 @@
     });
   }
 
+  function stopQuietWatcher() {
+    if (state.quietPollTimer !== null) {
+      clearInterval(state.quietPollTimer);
+      state.quietPollTimer = null;
+    }
+  }
+
+  function startQuietWatcher() {
+    stopQuietWatcher();
+    if (!state.autoResetQuietMs || state.autoResetQuietMs <= 0) return;
+    if (typeof setInterval !== "function") return;
+    state.quietPollTimer = setInterval(() => {
+      const now = (typeof performance !== "undefined" && typeof performance.now === "function")
+        ? performance.now()
+        : Date.now();
+      checkQuietAutoReset(now);
+    }, 120);
+  }
+
+  function updateQuietBadgeUI(text) {
+    const badge = document.getElementById("tuneQuietStatusBadge");
+    if (!badge) return;
+    if (!text) {
+      badge.style.display = "none";
+      badge.textContent = "";
+    } else {
+      badge.style.display = "inline-flex";
+      badge.textContent = text;
+    }
+  }
+
+  /**
+   * Checks whether sufficient quiet has elapsed after playing/singing in Free Tune Matcher.
+   * - When >= 3 notes were played/sung: locks & highlights the found songs and arms
+   *   auto-reset so the very next note starts a brand-new song search automatically!
+   * - When 1-2 stray notes were played/sung: clears them cleanly.
+   */
+  function checkQuietAutoReset(nowMs) {
+    const now = typeof nowMs === "number" && isFinite(nowMs)
+      ? nowMs
+      : ((typeof performance !== "undefined" && typeof performance.now === "function") ? performance.now() : Date.now());
+
+    if (
+      state.subMode !== "free" ||
+      !state.freeListening ||
+      !state.autoResetQuietMs ||
+      state.autoResetQuietMs <= 0 ||
+      state.freePendingAutoReset ||
+      !state.freeNotes.length ||
+      state.freeLastActivityMs === null
+    ) {
+      if (!state.freePendingAutoReset) updateQuietBadgeUI("");
+      return false;
+    }
+
+    const quietElapsed = now - state.freeLastActivityMs;
+    if (quietElapsed >= state.autoResetQuietMs) {
+      stopQuietWatcher();
+      if (state.freeNotes.length >= 3) {
+        updateFreeMatcherAnalysis();
+        state.freePendingAutoReset = true;
+        if (state.micActive && state.micAudio && state.micAudio.isRecordingVoice) {
+          state.micAudio.stopVoiceRecording();
+        }
+        updateFreePauseUI();
+        updateQuietBadgeUI("✨ Ready for next tune");
+      } else {
+        // Clear stray 1-2 note taps after quiet
+        state.freeNotes = [];
+        state.freeResults = [];
+        state.selectedMatchSongId = null;
+        state.freeLastActivityMs = null;
+        if (state.micSegmenter) state.micSegmenter.reset();
+        updateFreePauseUI();
+        updateQuietBadgeUI("");
+        updateFreeMatcherAnalysis();
+      }
+      return true;
+    }
+
+    if (quietElapsed >= 450) {
+      const remSec = Math.max(0.1, (state.autoResetQuietMs - quietElapsed) / 1000).toFixed(1);
+      updateQuietBadgeUI(
+        state.freeNotes.length >= 3
+          ? `⏳ Locking match in ${remSec}s…`
+          : `⏳ Auto-clearing in ${remSec}s…`
+      );
+    } else {
+      updateQuietBadgeUI("");
+    }
+    return false;
+  }
+
+  // --------------------------------------------------------------------------
+  // VISIBLE SONG CATALOG BROWSER INSIDE TUNE TEST
+  // --------------------------------------------------------------------------
+
+  function populateTuneCatalogCategories() {
+    const catSelect = document.getElementById("tuneCatalogCategorySelect");
+    if (!catSelect) return;
+    const cats = Array.from(new Set(getSongs().map(s => s.category || "Other")));
+    catSelect.innerHTML = `<option value="all">All Categories (${getSongs().length})</option>` +
+      cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+    catSelect.value = state.catalogCategory;
+  }
+
+  function renderTuneCatalog() {
+    const gridEl = document.getElementById("tuneCatalogGrid");
+    const countEl = document.getElementById("tuneCatalogCountBadge");
+    if (!gridEl) return;
+
+    const MT = global.MusicTheory;
+    const query = (state.catalogSearch || "").trim().toLowerCase();
+    const catFilter = state.catalogCategory || "all";
+    const topMatchId = state.freeResults[0] ? state.freeResults[0].songId : null;
+
+    const filtered = getSongs().filter(song => {
+      if (!song) return false;
+      if (catFilter !== "all" && (song.category || "Other") !== catFilter) return false;
+      if (!query) return true;
+      const hay = `${song.title || ""} ${song.category || ""} ${song.lyrics || ""}`.toLowerCase();
+      return hay.includes(query);
+    });
+
+    if (countEl) {
+      countEl.textContent = `${filtered.length} song${filtered.length === 1 ? "" : "s"}`;
+    }
+
+    if (!filtered.length) {
+      gridEl.innerHTML = `<div class="tune-leaderboard-empty">No catalog songs match “${escapeHtml(state.catalogSearch)}”.</div>`;
+      return;
+    }
+
+    gridEl.innerHTML = filtered.map(song => {
+      const seq = MT && typeof MT.extractSongMelodySequence === "function"
+        ? MT.extractSongMelodySequence(song)
+        : [];
+      const hookNotes = seq.slice(0, 8).map(n => n.pitch).join(" ");
+      const lyricWords = seq.map(n => n.lyric).filter(Boolean).slice(0, 7).join(" ");
+      const isTop = topMatchId && song.id === topMatchId;
+
+      return `
+        <div class="tune-catalog-item${isTop ? " is-top-match" : ""}">
+          <div class="tune-catalog-item-head">
+            <span class="tune-catalog-item-title">${isTop ? "🏆 " : ""}${escapeHtml(song.title)}</span>
+            <span class="tune-catalog-item-cat">${escapeHtml(song.category || "Song")}</span>
+          </div>
+          ${hookNotes ? `<div class="tune-catalog-notes" title="Opening melody notes">${escapeHtml(hookNotes)}${seq.length > 8 ? " …" : ""}</div>` : ""}
+          ${lyricWords ? `<div class="tune-catalog-lyrics">“${escapeHtml(lyricWords)}…”</div>` : ""}
+          <div class="tune-catalog-item-actions">
+            <button type="button" class="tune-catalog-mini-btn tune-cat-hear" data-cat-song-id="${escapeHtml(song.id)}">🔊 Hear Hook</button>
+            <button type="button" class="tune-catalog-mini-btn tune-cat-test" data-cat-song-id="${escapeHtml(song.id)}">🧪 Test Me</button>
+            <button type="button" class="tune-catalog-mini-btn tune-cat-rep" data-cat-song-id="${escapeHtml(song.id)}">🎼 Sheet</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    gridEl.querySelectorAll(".tune-cat-hear").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const song = findSongById(btn.dataset.catSongId);
+        if (!song || !MT) return;
+        const phrase = MT.extractSongPhrase(song, "opening_4");
+        playSequenceAudition(phrase.notes, { bpm: song.tempo || 100 });
+      });
+    });
+
+    gridEl.querySelectorAll(".tune-cat-test").forEach(btn => {
+      btn.addEventListener("click", () => {
+        jumpToRecallWithSong(btn.dataset.catSongId);
+      });
+    });
+
+    gridEl.querySelectorAll(".tune-cat-rep").forEach(btn => {
+      btn.addEventListener("click", () => {
+        openSongInRepertoire(btn.dataset.catSongId);
+      });
+    });
+  }
+
   function updateFreePauseUI() {
     const pill = document.getElementById("tuneFreeStatusPill");
     const btn = document.getElementById("tuneFreePauseBtn");
     if (pill) {
-      pill.classList.toggle("is-listening", state.freeListening);
+      pill.classList.toggle("is-listening", state.freeListening && !state.freePendingAutoReset);
       pill.classList.toggle("is-paused", !state.freeListening);
-      pill.textContent = state.freeListening
-        ? "🎙️ Listening — play notes below!"
-        : "⏸ Capture Paused — click Resume to keep adding notes";
+      pill.classList.toggle("is-found", state.freeListening && state.freePendingAutoReset);
+      if (!state.freeListening) {
+        pill.textContent = "⏸ Capture Paused — click Resume to keep adding notes";
+      } else if (state.freePendingAutoReset) {
+        const top = state.freeResults[0];
+        pill.textContent = top
+          ? `✅ Found: ${top.title} (${top.overallScore}%) — sing/play a new tune to reset!`
+          : "✅ Tune complete — sing or play a new tune to auto-reset!";
+      } else {
+        pill.textContent = "🎙️ Listening — play or sing notes!";
+      }
     }
     if (btn) {
       btn.textContent = state.freeListening ? "⏸ Pause" : "▶ Resume";
@@ -525,15 +724,26 @@
 
   function toggleFreePause() {
     state.freeListening = !state.freeListening;
+    if (!state.freeListening) {
+      stopQuietWatcher();
+      updateQuietBadgeUI("");
+    } else if (state.freeNotes.length && !state.freePendingAutoReset) {
+      state.freeLastActivityMs = (typeof performance !== "undefined" && typeof performance.now === "function") ? performance.now() : Date.now();
+      startQuietWatcher();
+    }
     updateFreePauseUI();
   }
 
   function clearFreeNotes() {
     stopAudition();
+    stopQuietWatcher();
     state.freeNotes = [];
     state.freeResults = [];
     state.selectedMatchSongId = null;
     state.freeListening = true;
+    state.freePendingAutoReset = false;
+    state.freeLastActivityMs = null;
+    updateQuietBadgeUI("");
     if (state.micSegmenter) state.micSegmenter.reset();
     if (state.micActive && state.micAudio) state.micAudio.startVoiceRecording();
     updateFreePauseUI();
@@ -847,6 +1057,7 @@
 
   function setSubMode(mode) {
     stopAudition();
+    stopQuietWatcher();
     state.subMode = mode === "recall" ? "recall" : "free";
 
     const freeBtn = document.getElementById("tuneTabFreeBtn");
@@ -949,12 +1160,19 @@
       lockFill.style.width = `${Math.round(p * 100)}%`;
     }
 
+    // While actively holding a sung note, keep quiet timer fresh so long notes never auto-reset mid-hold
+    if (telemetry && telemetry.voiced && state.subMode === "free" && state.freeNotes.length && !state.freePendingAutoReset) {
+      state.freeLastActivityMs = nowMs;
+    }
+
     if (committed && committed.pitch) {
       handleNoteInput(committed.pitch, committed.timeMs, {
         vocalCents: committed.avgCents,
         vocalAbsCents: committed.avgAbsCents,
         source: "voice"
       });
+    } else if (state.subMode === "free" && state.freeNotes.length && !state.freePendingAutoReset) {
+      checkQuietAutoReset(nowMs);
     }
     return committed;
   }
@@ -999,6 +1217,7 @@
 
   function stopMic() {
     state.micActive = false;
+    stopQuietWatcher();
     if (state.micRafId !== null && typeof cancelAnimationFrame === "function") {
       cancelAnimationFrame(state.micRafId);
       state.micRafId = null;
@@ -1043,10 +1262,22 @@
 
     if (state.subMode === "free") {
       if (!state.freeListening) return;
+      // If quiet auto-reset was armed after finding the previous tune, reset cleanly on this fresh note!
+      if (state.freePendingAutoReset) {
+        state.freeNotes = [];
+        state.freeResults = [];
+        state.selectedMatchSongId = null;
+        state.freePendingAutoReset = false;
+        updateQuietBadgeUI("");
+        if (state.micActive && state.micAudio) state.micAudio.startVoiceRecording();
+      }
       state.freeNotes.push(noteObj);
       if (state.freeNotes.length > MAX_CAPTURED_NOTES) {
         state.freeNotes.shift();
       }
+      state.freeLastActivityMs = nowMs;
+      updateFreePauseUI();
+      startQuietWatcher();
       updateFreeMatcherAnalysis();
     } else {
       state.recallNotes.push(noteObj);
@@ -1104,12 +1335,40 @@
     document.getElementById("tuneTabRecallBtn")?.addEventListener("click", () => setSubMode("recall"));
 
     // Free Tune Matcher controls
+    const autoResetSel = document.getElementById("tuneAutoResetSelect");
+    autoResetSel?.addEventListener("change", () => {
+      state.autoResetQuietMs = Math.max(0, parseInt(autoResetSel.value, 10) || 0);
+      if (state.autoResetQuietMs === 0) {
+        stopQuietWatcher();
+        state.freePendingAutoReset = false;
+        updateQuietBadgeUI("");
+        updateFreePauseUI();
+      } else if (state.freeNotes.length && !state.freePendingAutoReset && state.freeListening) {
+        state.freeLastActivityMs = (typeof performance !== "undefined" && typeof performance.now === "function") ? performance.now() : Date.now();
+        startQuietWatcher();
+      }
+    });
+
     document.getElementById("tuneFreePauseBtn")?.addEventListener("click", toggleFreePause);
     document.getElementById("tuneFreeUndoBtn")?.addEventListener("click", undoFreeNote);
     document.getElementById("tuneFreeClearBtn")?.addEventListener("click", clearFreeNotes);
     document.getElementById("tuneFreePlayMineBtn")?.addEventListener("click", () => {
       playSequenceAudition(state.freeNotes, { useTimestamps: true });
     });
+
+    // Visible Song Catalog browser controls
+    populateTuneCatalogCategories();
+    const catSearchInput = document.getElementById("tuneCatalogSearchInput");
+    catSearchInput?.addEventListener("input", () => {
+      state.catalogSearch = catSearchInput.value || "";
+      renderTuneCatalog();
+    });
+    const catFilterSelect = document.getElementById("tuneCatalogCategorySelect");
+    catFilterSelect?.addEventListener("change", () => {
+      state.catalogCategory = catFilterSelect.value || "all";
+      renderTuneCatalog();
+    });
+    renderTuneCatalog();
 
     // Recall Test controls
     populateRecallCategories();
@@ -1176,6 +1435,8 @@
     stopMic,
     toggleMic,
     ingestVocalTelemetry,
+    checkQuietAutoReset,
+    renderTuneCatalog,
     openSongInRepertoire,
     getState: () => ({
       ...state,
