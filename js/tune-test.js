@@ -1,0 +1,996 @@
+// ============================================================================
+// TUNE MATCH & RECALL TEST CONTROLLER (Milestone 50)
+// Free Tune Matcher (rank closest catalog songs) + Blind Recall Test (graded)
+// ============================================================================
+
+(function (global) {
+  const HISTORY_STORAGE_KEY = "piano_tune_test_history";
+  const MAX_HISTORY_ENTRIES = 15;
+  const MAX_CAPTURED_NOTES = 120;
+
+  const state = {
+    initialized: false,
+    subMode: "free",          // "free" | "recall"
+    strictKey: false,
+    includeRhythm: true,
+
+    // Free Tune Matcher state
+    freeListening: true,
+    freeNotes: [],            // [{ midi, pitch, timeMs }]
+    freeResults: [],          // ranked matches from MusicTheory.rankMatchingSongs
+    selectedMatchSongId: null,
+
+    // Recall Test state
+    recallCategory: "all",
+    recallSongId: null,
+    recallScope: "opening_4", // "opening_4" | "opening_8" | "full"
+    recallNotes: [],          // [{ midi, pitch, timeMs }]
+    recallLastReport: null,
+    recallHintShown: false,
+
+    // Active audition timers
+    auditionTimers: []
+  };
+
+  function getSongs() {
+    return Array.isArray(global.songDatabase) ? global.songDatabase : [];
+  }
+
+  function findSongById(songId) {
+    if (!songId) return null;
+    return getSongs().find(s => s && s.id === songId) || null;
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function loadHistoryData() {
+    try {
+      const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && typeof parsed === "object") {
+        return {
+          bestBySong: parsed.bestBySong && typeof parsed.bestBySong === "object" ? parsed.bestBySong : {},
+          entries: Array.isArray(parsed.entries) ? parsed.entries : []
+        };
+      }
+    } catch (e) {}
+    return { bestBySong: {}, entries: [] };
+  }
+
+  function saveHistoryData(data) {
+    try {
+      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(data));
+    } catch (e) {}
+  }
+
+  function recordRecallResult(song, scope, report) {
+    if (!song || !report) return loadHistoryData();
+    const data = loadHistoryData();
+    const prevBest = typeof data.bestBySong[song.id] === "number" ? data.bestBySong[song.id] : 0;
+    const isNewBest = report.overallScore > prevBest;
+    data.bestBySong[song.id] = Math.max(prevBest, report.overallScore);
+
+    data.entries.unshift({
+      songId: song.id,
+      title: song.title,
+      scope,
+      overallScore: report.overallScore,
+      melodyScore: report.melodyScore,
+      rhythmScore: report.rhythmScore,
+      grade: report.grade,
+      transpositionLabel: report.transpositionLabel,
+      timestamp: Date.now(),
+      isNewBest
+    });
+    if (data.entries.length > MAX_HISTORY_ENTRIES) {
+      data.entries.length = MAX_HISTORY_ENTRIES;
+    }
+    saveHistoryData(data);
+    return { data, isNewBest };
+  }
+
+  function stopAudition() {
+    state.auditionTimers.forEach(id => clearTimeout(id));
+    state.auditionTimers = [];
+  }
+
+  /**
+   * Plays back a melody sequence (`[{ midi, pitch, beats, ioiBeats }]` or played notes with `timeMs`).
+   */
+  function playSequenceAudition(items, options = {}) {
+    stopAudition();
+    if (!Array.isArray(items) || !items.length) return;
+    if (typeof isSynthAudioEnabled === "function" && !isSynthAudioEnabled()) return;
+    if (typeof initAudio === "function") initAudio();
+    if (typeof playTone !== "function") return;
+
+    const MT = global.MusicTheory;
+    const bpm = options.bpm || 104;
+    const secPerBeat = 60 / Math.max(40, Math.min(220, bpm));
+    const useTimestamps = Boolean(options.useTimestamps);
+
+    let offsetMs = 0;
+    const firstTs = useTimestamps && typeof items[0].timeMs === "number" ? items[0].timeMs : 0;
+
+    items.forEach((item, idx) => {
+      const midi = typeof item.midi === "number"
+        ? item.midi
+        : (MT && item.pitch ? MT.pitchToMidi(item.pitch) : null);
+      if (midi === null || isNaN(midi)) return;
+
+      const freq = MT && typeof MT.midiToFreq === "function"
+        ? MT.midiToFreq(midi)
+        : 440 * Math.pow(2, (midi - 69) / 12);
+      const pitch = item.pitch || (MT && MT.midiToPitch ? MT.midiToPitch(midi) : "");
+
+      let delayMs = offsetMs;
+      let durSec = 0.36;
+
+      if (useTimestamps && typeof item.timeMs === "number") {
+        delayMs = Math.max(0, Math.min(18000, item.timeMs - firstTs));
+        const nextItem = items[idx + 1];
+        if (nextItem && typeof nextItem.timeMs === "number") {
+          const gapSec = Math.max(0.14, Math.min(1.4, (nextItem.timeMs - item.timeMs) / 1000));
+          durSec = gapSec * 0.9;
+        }
+      } else {
+        const beats = typeof item.beats === "number" && item.beats > 0 ? item.beats : 1;
+        const ioiBeats = typeof item.ioiBeats === "number" && item.ioiBeats > 0 ? item.ioiBeats : beats;
+        durSec = Math.max(0.14, Math.min(1.8, beats * secPerBeat * 0.9));
+        offsetMs += Math.round(ioiBeats * secPerBeat * 1000);
+      }
+
+      const timerId = setTimeout(() => {
+        playTone(freq, durSec, 82, "rh");
+        if (pitch && typeof highlightPlaybackKey === "function") {
+          highlightPlaybackKey(pitch, "rh", Math.max(180, Math.round(durSec * 900)));
+        }
+      }, delayMs);
+      state.auditionTimers.push(timerId);
+    });
+  }
+
+  function openSongInRepertoire(songId) {
+    const song = findSongById(songId);
+    if (!song) return;
+    stopAudition();
+    const repBtn = document.querySelector('.mode-nav-btn[data-mode="repertoire"]');
+    if (repBtn) repBtn.click();
+    if (typeof loadSong === "function") {
+      loadSong(song);
+    }
+  }
+
+  function jumpToRecallWithSong(songId) {
+    const song = findSongById(songId);
+    if (!song) return;
+    stopAudition();
+    state.recallCategory = "all";
+    const catSelect = document.getElementById("tuneRecallCategorySelect");
+    if (catSelect) catSelect.value = "all";
+    populateRecallSongDropdown();
+    selectRecallSong(song.id);
+    setSubMode("recall");
+  }
+
+  // --------------------------------------------------------------------------
+  // RENDER HELPERS
+  // --------------------------------------------------------------------------
+
+  function renderNoteRibbon(containerEl, notes, placeholderText) {
+    if (!containerEl) return;
+    if (!notes || !notes.length) {
+      containerEl.innerHTML = `<span class="tune-ribbon-placeholder">${escapeHtml(placeholderText)}</span>`;
+      return;
+    }
+    containerEl.innerHTML = notes.map((n, idx) =>
+      `<span class="tune-note-chip"><span class="chip-idx">${idx + 1}</span>${escapeHtml(n.pitch)}</span>`
+    ).join("");
+  }
+
+  function renderFreeContourSvg() {
+    const svg = document.getElementById("tuneFreeContourSvg");
+    if (!svg) return;
+    const notes = state.freeNotes;
+    const W = 640;
+    const H = 84;
+    if (!notes.length) {
+      svg.innerHTML = `<line x1="16" y1="42" x2="${W - 16}" y2="42" stroke="#2d3f66" stroke-dasharray="4 4" stroke-width="1"/>` +
+        `<text x="${W / 2}" y="46" text-anchor="middle" fill="#64748b" font-size="12" font-weight="600">Melody Pitch Contour will plot here as you play</text>`;
+      return;
+    }
+
+    const midis = notes.map(n => n.midi);
+    const minM = Math.min(...midis) - 2;
+    const maxM = Math.max(...midis) + 2;
+    const span = Math.max(6, maxM - minM);
+
+    const padX = 24;
+    const padY = 14;
+    const innerW = W - padX * 2;
+    const innerH = H - padY * 2;
+
+    const coords = notes.map((n, idx) => {
+      const x = notes.length === 1
+        ? W / 2
+        : padX + (idx / (notes.length - 1)) * innerW;
+      const y = padY + (1 - (n.midi - minM) / span) * innerH;
+      return { x: +x.toFixed(1), y: +y.toFixed(1), pitch: n.pitch };
+    });
+
+    const polyPoints = coords.map(c => `${c.x},${c.y}`).join(" ");
+    const gridLines = [0.25, 0.5, 0.75].map(frac => {
+      const gy = (padY + frac * innerH).toFixed(1);
+      return `<line x1="${padX}" y1="${gy}" x2="${W - padX}" y2="${gy}" stroke="#1e293b" stroke-width="1"/>`;
+    }).join("");
+
+    const showLabels = notes.length <= 20;
+    const dots = coords.map(c => {
+      const lbl = showLabels
+        ? `<text x="${c.x}" y="${Math.max(11, c.y - 7)}" text-anchor="middle" fill="#bae6fd" font-size="9.5" font-weight="700">${escapeHtml(c.pitch)}</text>`
+        : "";
+      return `<circle cx="${c.x}" cy="${c.y}" r="4" fill="#38bdf8" stroke="#0b1120" stroke-width="1.5"/>${lbl}`;
+    }).join("");
+
+    svg.innerHTML = `${gridLines}` +
+      (coords.length > 1 ? `<polyline points="${polyPoints}" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>` : "") +
+      dots;
+  }
+
+  function buildAlignmentDiffHtml(alignment, shift) {
+    if (!Array.isArray(alignment) || !alignment.length) {
+      return `<div class="tune-leaderboard-empty">No aligned notes to display.</div>`;
+    }
+    const shiftNote = shift === 0 ? "" : ` (transposed ${shift > 0 ? "+" : ""}${shift} st)`;
+    const cells = alignment.map(step => {
+      const cls = `tune-diff-cell tune-diff-${step.type}`;
+      let top = "--";
+      let sub = "";
+      let title = "";
+
+      if (step.type === "exact") {
+        top = step.targetPitch;
+        sub = shift === 0 ? "✓ exact" : `✓ ${step.playedPitch}`;
+        title = `Exact match at Bar ${step.targetMeasure || "?"}${shiftNote}`;
+      } else if (step.type === "close") {
+        const sign = step.semitoneError > 0 ? "+" : "";
+        top = step.targetPitch;
+        sub = `${step.playedPitch} (${sign}${step.semitoneError}st)`;
+        title = `Close note (${sign}${step.semitoneError} semitones from ${step.targetPitch})`;
+      } else if (step.type === "wrong") {
+        top = step.targetPitch;
+        sub = `✗ ${step.playedPitch}`;
+        title = `Played ${step.playedPitch}, expected ${step.targetPitch}${shiftNote}`;
+      } else if (step.type === "missed") {
+        top = step.targetPitch;
+        sub = "skipped";
+        title = `Skipped target note ${step.targetPitch} (Bar ${step.targetMeasure || "?"})`;
+      } else if (step.type === "extra") {
+        top = `+${step.playedPitch}`;
+        sub = "extra";
+        title = `Extra played note ${step.playedPitch}`;
+      }
+
+      const lyricHtml = step.targetLyric
+        ? `<span class="diff-lyric">${escapeHtml(step.targetLyric)}</span>`
+        : "";
+
+      return `<div class="${cls}" title="${escapeHtml(title)}">` +
+        `<span class="diff-target">${escapeHtml(top)}</span>` +
+        `<span class="diff-played">${escapeHtml(sub)}</span>` +
+        `${lyricHtml}</div>`;
+    }).join("");
+
+    return `
+      <div class="tune-diff-heading">
+        <span>🎼 Note-by-Note Alignment Diff</span>
+        <div class="tune-diff-legend">
+          <span>🟢 Exact</span>
+          <span>🟡 Close (±1–2st)</span>
+          <span>🔴 Wrong</span>
+          <span>⬜ Skipped</span>
+          <span>🔵 Extra</span>
+        </div>
+      </div>
+      <div class="tune-diff-strip">${cells}</div>
+    `;
+  }
+
+  function buildMetricsGridHtml(result) {
+    const rhythmDisplay = !state.includeRhythm
+      ? "Off"
+      : (result.rhythmAvailable && typeof result.rhythmScore === "number"
+        ? `${result.rhythmScore}%${result.estimatedBpm ? ` (~${result.estimatedBpm} BPM)` : ""}`
+        : "Need 3+ notes");
+    const keyDisplay = result.keyBonus > 0
+      ? `+${result.keyBonus} Bonus`
+      : (result.transpositionShift === 0 ? "Exact" : `${result.transpositionShift > 0 ? "+" : ""}${result.transpositionShift} st`);
+
+    return `
+      <div class="tune-metrics-grid">
+        <div class="tune-metric-box">
+          <span class="tune-metric-label">Melody Match</span>
+          <span class="tune-metric-val">${result.melodyScore}%</span>
+        </div>
+        <div class="tune-metric-box">
+          <span class="tune-metric-label">Intervals</span>
+          <span class="tune-metric-val">${result.intervalScore}%</span>
+        </div>
+        <div class="tune-metric-box">
+          <span class="tune-metric-label">Rhythm</span>
+          <span class="tune-metric-val">${escapeHtml(rhythmDisplay)}</span>
+        </div>
+        <div class="tune-metric-box">
+          <span class="tune-metric-label">Key Bonus</span>
+          <span class="tune-metric-val">${escapeHtml(keyDisplay)}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  // --------------------------------------------------------------------------
+  // FREE TUNE MATCHER LOGIC & UI
+  // --------------------------------------------------------------------------
+
+  function updateFreeMatcherAnalysis() {
+    const MT = global.MusicTheory;
+    const countBadge = document.getElementById("tuneFreeNoteCountBadge");
+    if (countBadge) {
+      countBadge.textContent = `${state.freeNotes.length} note${state.freeNotes.length === 1 ? "" : "s"} played`;
+    }
+
+    renderNoteRibbon(
+      document.getElementById("tuneFreeNoteRibbon"),
+      state.freeNotes,
+      "Play 3+ notes on your MIDI keyboard or the on-screen piano dock below to start matching against all 80+ catalog songs…"
+    );
+    renderFreeContourSvg();
+
+    const confNote = document.getElementById("tuneMatchConfidenceNote");
+    if (state.freeNotes.length < 3 || !MT || typeof MT.rankMatchingSongs !== "function") {
+      state.freeResults = [];
+      state.selectedMatchSongId = null;
+      if (confNote) {
+        confNote.textContent = state.freeNotes.length === 0
+          ? "Waiting for notes…"
+          : `Play ${3 - state.freeNotes.length} more note${3 - state.freeNotes.length === 1 ? "" : "s"} to match…`;
+      }
+      renderFreeLeaderboard();
+      renderFreeSpotlight();
+      return;
+    }
+
+    state.freeResults = MT.rankMatchingSongs(state.freeNotes, getSongs(), {
+      limit: 8,
+      strictKey: state.strictKey,
+      includeRhythm: state.includeRhythm
+    });
+
+    // Keep user's manually clicked match if it's still in top 8, otherwise spotlight #1
+    if (!state.selectedMatchSongId || !state.freeResults.some(r => r.songId === state.selectedMatchSongId)) {
+      state.selectedMatchSongId = state.freeResults[0] ? state.freeResults[0].songId : null;
+    }
+
+    if (confNote) {
+      confNote.textContent = state.freeNotes.length < 5
+        ? "Early estimate — play 5+ notes for full confidence"
+        : `Ranked across ${getSongs().length} songs`;
+    }
+
+    renderFreeLeaderboard();
+    renderFreeSpotlight();
+  }
+
+  function renderFreeLeaderboard() {
+    const listEl = document.getElementById("tuneLeaderboardList");
+    if (!listEl) return;
+
+    if (!state.freeResults.length) {
+      listEl.innerHTML = `<div class="tune-leaderboard-empty">Matches will appear here as soon as you play at least 3 notes.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = state.freeResults.map((res, idx) => {
+      const isSelected = res.songId === state.selectedMatchSongId;
+      const gradeCls = `tune-grade-${res.grade}`;
+      const subParts = [res.transpositionLabel];
+      if (res.matchedMeasureRange) subParts.push(res.matchedMeasureRange);
+      if (res.category) subParts.push(res.category);
+
+      return `
+        <button type="button" class="tune-match-row${isSelected ? " is-selected" : ""}" data-match-song-id="${escapeHtml(res.songId)}">
+          <span class="tune-match-rank">#${idx + 1}</span>
+          <div class="tune-match-info">
+            <div class="tune-match-title">${escapeHtml(res.title)}</div>
+            <div class="tune-match-sub">${escapeHtml(subParts.join(" • "))}</div>
+          </div>
+          <span class="tune-match-score-pill ${gradeCls}">${res.overallScore}%</span>
+        </button>
+      `;
+    }).join("");
+
+    listEl.querySelectorAll(".tune-match-row").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.selectedMatchSongId = btn.dataset.matchSongId;
+        renderFreeLeaderboard();
+        renderFreeSpotlight();
+      });
+    });
+  }
+
+  function renderFreeSpotlight() {
+    const cardEl = document.getElementById("tuneSpotlightCard");
+    if (!cardEl) return;
+
+    const match = state.freeResults.find(r => r.songId === state.selectedMatchSongId) || state.freeResults[0];
+    if (!match) {
+      cardEl.innerHTML = `
+        <div class="tune-empty-state">
+          <div class="tune-empty-icon">🎹</div>
+          <h3>Play a melody to discover your closest match</h3>
+          <p>Try playing a recognizable hook — like <strong>Ode to Joy</strong> (<code>E4 E4 F4 G4 G4 F4 E4 D4</code>), <strong>Mary Had a Little Lamb</strong>, or <strong>Jingle Bells</strong> — in <em>any</em> key or octave!</p>
+        </div>
+      `;
+      return;
+    }
+
+    const isExactKey = match.keyMatchType === "exact_pitch" || match.keyMatchType === "exact_key_octave";
+    const keyPillText = match.keyBonus > 0
+      ? `🎯 ${match.transpositionLabel} (+${match.keyBonus} bonus)`
+      : `🔄 ${match.transpositionLabel}`;
+
+    cardEl.innerHTML = `
+      <div class="tune-spotlight-head">
+        <div class="tune-spotlight-title-wrap">
+          <h3>${escapeHtml(match.title)}</h3>
+          <div class="tune-spotlight-meta">
+            ${match.category ? `<span>${escapeHtml(match.category)}</span>` : ""}
+            ${match.matchedMeasureRange ? `<span>• Matched ${escapeHtml(match.matchedMeasureRange)}</span>` : ""}
+            <span class="tune-key-pill${isExactKey ? " is-exact" : ""}">${escapeHtml(keyPillText)}</span>
+          </div>
+        </div>
+        <div class="tune-score-cluster">
+          <div class="tune-grade-circle tune-grade-${escapeHtml(match.grade)}">${escapeHtml(match.grade)}</div>
+          <div>
+            <div class="tune-score-big">${match.overallScore}%</div>
+            <div class="tune-score-sub">Closeness</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tune-verdict-line">${escapeHtml(match.verdict)}</div>
+
+      ${buildMetricsGridHtml(match)}
+      ${buildAlignmentDiffHtml(match.alignment, match.transpositionShift)}
+
+      <div class="tune-spotlight-actions">
+        <button type="button" class="play-btn tune-action-hear-match" data-song-id="${escapeHtml(match.songId)}">🔊 Hear Matched Phrase</button>
+        <button type="button" class="range-shift-btn tune-action-test-song" data-song-id="${escapeHtml(match.songId)}">🧪 Test Me on This Song</button>
+        <button type="button" class="range-shift-btn tune-action-open-rep" data-song-id="${escapeHtml(match.songId)}">🎼 Practice in Repertoire</button>
+      </div>
+    `;
+
+    cardEl.querySelector(".tune-action-hear-match")?.addEventListener("click", () => {
+      const song = findSongById(match.songId);
+      if (!song || !global.MusicTheory) return;
+      const fullSeq = global.MusicTheory.extractSongMelodySequence(song);
+      const slice = fullSeq.slice(match.matchedStartIndex, Math.min(fullSeq.length, match.matchedEndIndex + 1));
+      playSequenceAudition(slice.length ? slice : fullSeq.slice(0, 12), { bpm: song.tempo || 100 });
+    });
+
+    cardEl.querySelector(".tune-action-test-song")?.addEventListener("click", () => {
+      jumpToRecallWithSong(match.songId);
+    });
+
+    cardEl.querySelector(".tune-action-open-rep")?.addEventListener("click", () => {
+      openSongInRepertoire(match.songId);
+    });
+  }
+
+  function updateFreePauseUI() {
+    const pill = document.getElementById("tuneFreeStatusPill");
+    const btn = document.getElementById("tuneFreePauseBtn");
+    if (pill) {
+      pill.classList.toggle("is-listening", state.freeListening);
+      pill.classList.toggle("is-paused", !state.freeListening);
+      pill.textContent = state.freeListening
+        ? "🎙️ Listening — play notes below!"
+        : "⏸ Capture Paused — click Resume to keep adding notes";
+    }
+    if (btn) {
+      btn.textContent = state.freeListening ? "⏸ Pause" : "▶ Resume";
+    }
+  }
+
+  function toggleFreePause() {
+    state.freeListening = !state.freeListening;
+    updateFreePauseUI();
+  }
+
+  function clearFreeNotes() {
+    stopAudition();
+    state.freeNotes = [];
+    state.freeResults = [];
+    state.selectedMatchSongId = null;
+    state.freeListening = true;
+    updateFreePauseUI();
+    updateFreeMatcherAnalysis();
+  }
+
+  function undoFreeNote() {
+    if (!state.freeNotes.length) return;
+    state.freeNotes.pop();
+    updateFreeMatcherAnalysis();
+  }
+
+  // --------------------------------------------------------------------------
+  // RECALL TEST LOGIC & UI
+  // --------------------------------------------------------------------------
+
+  function getFilteredRecallSongs() {
+    const all = getSongs();
+    if (!state.recallCategory || state.recallCategory === "all") return all;
+    return all.filter(s => (s.category || "Other") === state.recallCategory);
+  }
+
+  function populateRecallCategories() {
+    const catSelect = document.getElementById("tuneRecallCategorySelect");
+    if (!catSelect) return;
+    const cats = Array.from(new Set(getSongs().map(s => s.category || "Other")));
+    catSelect.innerHTML = `<option value="all">All Catalog Songs (${getSongs().length})</option>` +
+      cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+    catSelect.value = state.recallCategory;
+  }
+
+  function populateRecallSongDropdown() {
+    const songSelect = document.getElementById("tuneRecallSongSelect");
+    if (!songSelect) return;
+    const filtered = getFilteredRecallSongs();
+    songSelect.innerHTML = filtered.map(s =>
+      `<option value="${escapeHtml(s.id)}">${escapeHtml(s.title)} (${escapeHtml(s.category || "Song")})</option>`
+    ).join("");
+
+    if (!filtered.length) {
+      state.recallSongId = null;
+      return;
+    }
+    if (!state.recallSongId || !filtered.some(s => s.id === state.recallSongId)) {
+      // Default to Ode to Joy if present, else first song
+      const preferred = filtered.find(s => s.id === "ode-to-joy") || filtered[0];
+      state.recallSongId = preferred.id;
+    }
+    songSelect.value = state.recallSongId;
+  }
+
+  function getCurrentRecallPhrase() {
+    const song = findSongById(state.recallSongId);
+    if (!song || !global.MusicTheory || typeof global.MusicTheory.extractSongPhrase !== "function") {
+      return { song: null, phrase: { notes: [], measureCount: 0, totalMeasures: 0, startPitch: null, bpm: 100 } };
+    }
+    return {
+      song,
+      phrase: global.MusicTheory.extractSongPhrase(song, state.recallScope)
+    };
+  }
+
+  function selectRecallSong(songId) {
+    stopAudition();
+    state.recallSongId = songId;
+    state.recallNotes = [];
+    state.recallLastReport = null;
+    state.recallHintShown = false;
+
+    const songSelect = document.getElementById("tuneRecallSongSelect");
+    if (songSelect && songSelect.value !== songId) {
+      songSelect.value = songId;
+    }
+    renderRecallStage();
+  }
+
+  function pickRandomRecallSong() {
+    const pool = getFilteredRecallSongs();
+    if (!pool.length) return;
+    const candidates = pool.length > 1 ? pool.filter(s => s.id !== state.recallSongId) : pool;
+    const picked = candidates[Math.floor(Math.random() * candidates.length)];
+    if (picked) selectRecallSong(picked.id);
+  }
+
+  function resetRecallAttempt() {
+    stopAudition();
+    state.recallNotes = [];
+    state.recallLastReport = null;
+    state.recallHintShown = false;
+    renderRecallStage();
+  }
+
+  function undoRecallNote() {
+    if (!state.recallNotes.length) return;
+    state.recallNotes.pop();
+    renderRecallStage();
+  }
+
+  function showRecallStartHint() {
+    const { phrase } = getCurrentRecallPhrase();
+    if (!phrase || !phrase.startPitch) return;
+    state.recallHintShown = true;
+    const banner = document.getElementById("tuneRecallHintBanner");
+    if (banner) {
+      banner.style.display = "block";
+      banner.textContent = `💡 Starting Note Hint: This phrase begins on ${phrase.startPitch} (the first note is lit on the piano dock!).`;
+    }
+    if (typeof highlightPlaybackKey === "function") {
+      highlightPlaybackKey(phrase.startPitch, "rh", 1600);
+    }
+    if (typeof playTone === "function" && global.MusicTheory && phrase.startMidi !== null) {
+      if (typeof isSynthAudioEnabled !== "function" || isSynthAudioEnabled()) {
+        if (typeof initAudio === "function") initAudio();
+        playTone(global.MusicTheory.midiToFreq(phrase.startMidi), 0.5, 80, "rh");
+      }
+    }
+  }
+
+  function previewRecallTarget() {
+    const { song, phrase } = getCurrentRecallPhrase();
+    if (!song || !phrase.notes.length) return;
+    playSequenceAudition(phrase.notes, { bpm: song.tempo || 100 });
+  }
+
+  function renderRecallStage() {
+    const { song, phrase } = getCurrentRecallPhrase();
+    const titleEl = document.getElementById("tuneRecallTargetTitle");
+    const metaEl = document.getElementById("tuneRecallTargetMeta");
+    const progTextEl = document.getElementById("tuneRecallProgressText");
+    const progFillEl = document.getElementById("tuneRecallProgressFill");
+    const bestEl = document.getElementById("tuneRecallBestBadge");
+    const hintBanner = document.getElementById("tuneRecallHintBanner");
+    const reportCard = document.getElementById("tuneRecallReportCard");
+
+    const targetLen = phrase.notes.length;
+    const playedLen = state.recallNotes.length;
+
+    if (titleEl) {
+      titleEl.textContent = song ? song.title : "Select a song to begin";
+    }
+    if (metaEl) {
+      metaEl.textContent = song
+        ? `${song.category || "Repertoire"} • Testing Bars 1–${phrase.measureCount} (${targetLen} melody notes, ${song.tempo || 100} BPM) — sheet music hidden!`
+        : "Pick a song to test your memory.";
+    }
+    if (progTextEl) {
+      progTextEl.textContent = `${playedLen} / ${targetLen} notes`;
+    }
+    if (progFillEl) {
+      const pct = targetLen > 0 ? Math.min(100, Math.round((playedLen / targetLen) * 100)) : 0;
+      progFillEl.style.width = `${pct}%`;
+    }
+    if (bestEl) {
+      const hist = loadHistoryData();
+      const best = song && typeof hist.bestBySong[song.id] === "number" ? hist.bestBySong[song.id] : null;
+      bestEl.textContent = best !== null ? `Best: ${best}%` : "Best: --";
+    }
+    if (hintBanner && !state.recallHintShown) {
+      hintBanner.style.display = "none";
+    }
+
+    renderNoteRibbon(
+      document.getElementById("tuneRecallNoteRibbon"),
+      state.recallNotes,
+      "Start playing on your piano or MIDI keyboard when ready — then click “Finish & Grade Test”!"
+    );
+
+    if (reportCard) {
+      if (!state.recallLastReport) {
+        reportCard.style.display = "none";
+        reportCard.innerHTML = "";
+      } else {
+        renderRecallReportCard(state.recallLastReport);
+      }
+    }
+  }
+
+  function gradeRecallAttempt() {
+    const MT = global.MusicTheory;
+    const { song, phrase } = getCurrentRecallPhrase();
+    if (!song || !phrase.notes.length || !MT || typeof MT.compareMelodyToSong !== "function") return null;
+
+    if (!state.recallNotes.length) {
+      const reportCard = document.getElementById("tuneRecallReportCard");
+      if (reportCard) {
+        reportCard.style.display = "block";
+        reportCard.innerHTML = `<div class="tune-verdict-line">Play at least a few notes of <strong>${escapeHtml(song.title)}</strong> on your keyboard first, then click <strong>Finish &amp; Grade Test</strong>!</div>`;
+      }
+      return null;
+    }
+
+    const report = MT.compareMelodyToSong(state.recallNotes, phrase.notes, {
+      strictKey: state.strictKey,
+      includeRhythm: state.includeRhythm,
+      alignmentMode: "global"
+    });
+    report.songId = song.id;
+    report.title = song.title;
+    report.category = song.category || "";
+    report.scope = state.recallScope;
+    report.measureCount = phrase.measureCount;
+
+    const saved = recordRecallResult(song, state.recallScope, report);
+    report.isNewBest = saved.isNewBest;
+
+    state.recallLastReport = report;
+    renderRecallStage();
+    renderHistoryList();
+    return report;
+  }
+
+  function renderRecallReportCard(report) {
+    const card = document.getElementById("tuneRecallReportCard");
+    if (!card || !report) return;
+    card.style.display = "block";
+
+    const isExactKey = report.keyMatchType === "exact_pitch" || report.keyMatchType === "exact_key_octave";
+    const keyPillText = report.keyBonus > 0
+      ? `🎯 ${report.transpositionLabel} (+${report.keyBonus} bonus)`
+      : `🔄 ${report.transpositionLabel}`;
+    const bestTag = report.isNewBest ? `<span class="tune-key-pill is-exact">🏆 New Personal Best!</span>` : "";
+
+    card.innerHTML = `
+      <div class="tune-spotlight-head">
+        <div class="tune-spotlight-title-wrap">
+          <h3>🧪 Test Report: ${escapeHtml(report.title)}</h3>
+          <div class="tune-spotlight-meta">
+            <span>Bars 1–${report.measureCount || "?"}</span>
+            <span>• ${report.exactCount} exact, ${report.closeCount} close, ${report.wrongCount} wrong, ${report.missedCount} skipped</span>
+            <span class="tune-key-pill${isExactKey ? " is-exact" : ""}">${escapeHtml(keyPillText)}</span>
+            ${bestTag}
+          </div>
+        </div>
+        <div class="tune-score-cluster">
+          <div class="tune-grade-circle tune-grade-${escapeHtml(report.grade)}">${escapeHtml(report.grade)}</div>
+          <div>
+            <div class="tune-score-big">${report.overallScore}%</div>
+            <div class="tune-score-sub">Test Score</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tune-verdict-line">${escapeHtml(report.verdict)}</div>
+
+      ${buildMetricsGridHtml(report)}
+      ${buildAlignmentDiffHtml(report.alignment, report.transpositionShift)}
+
+      <div class="tune-spotlight-actions">
+        <button type="button" class="play-btn tune-report-hear-mine">🔊 Hear Your Take</button>
+        <button type="button" class="range-shift-btn tune-report-hear-real">🎵 Hear Real Song</button>
+        <button type="button" class="range-shift-btn tune-report-retest">🔄 Retest Same Song</button>
+        <button type="button" class="range-shift-btn tune-report-next-random">🎲 Next Random Song</button>
+        <button type="button" class="range-shift-btn tune-report-open-rep">🎼 Practice in Repertoire</button>
+      </div>
+    `;
+
+    card.querySelector(".tune-report-hear-mine")?.addEventListener("click", () => {
+      playSequenceAudition(state.recallNotes, { useTimestamps: true });
+    });
+    card.querySelector(".tune-report-hear-real")?.addEventListener("click", () => {
+      previewRecallTarget();
+    });
+    card.querySelector(".tune-report-retest")?.addEventListener("click", () => {
+      resetRecallAttempt();
+    });
+    card.querySelector(".tune-report-next-random")?.addEventListener("click", () => {
+      pickRandomRecallSong();
+    });
+    card.querySelector(".tune-report-open-rep")?.addEventListener("click", () => {
+      openSongInRepertoire(report.songId);
+    });
+  }
+
+  function renderHistoryList() {
+    const listEl = document.getElementById("tuneHistoryList");
+    if (!listEl) return;
+    const hist = loadHistoryData();
+    if (!hist.entries.length) {
+      listEl.innerHTML = `<div class="tune-leaderboard-empty">No completed recall tests yet — finish a test above to track your accuracy!</div>`;
+      return;
+    }
+
+    const scopeLabels = {
+      opening_4: "4 Bars",
+      opening_8: "8 Bars",
+      full: "Full Song"
+    };
+
+    listEl.innerHTML = hist.entries.map(entry => {
+      const gradeCls = `tune-grade-${entry.grade || "D"}`;
+      const scopeTxt = scopeLabels[entry.scope] || entry.scope;
+      return `
+        <div class="tune-history-row">
+          <div class="tune-history-main">
+            <span class="tune-history-grade ${gradeCls}">${escapeHtml(entry.grade)} • ${entry.overallScore}%</span>
+            <strong>${escapeHtml(entry.title)}</strong>
+          </div>
+          <div class="tune-history-meta">
+            ${escapeHtml(scopeTxt)} • Melody ${entry.melodyScore}% • ${escapeHtml(entry.transpositionLabel || "Exact Key")}
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  // --------------------------------------------------------------------------
+  // SUB-MODE & INPUT HANDLING
+  // --------------------------------------------------------------------------
+
+  function setSubMode(mode) {
+    stopAudition();
+    state.subMode = mode === "recall" ? "recall" : "free";
+
+    const freeBtn = document.getElementById("tuneTabFreeBtn");
+    const recallBtn = document.getElementById("tuneTabRecallBtn");
+    const freeSec = document.getElementById("tuneFreeSection");
+    const recallSec = document.getElementById("tuneRecallSection");
+
+    const isFree = state.subMode === "free";
+    if (freeBtn) {
+      freeBtn.classList.toggle("active", isFree);
+      freeBtn.setAttribute("aria-selected", String(isFree));
+    }
+    if (recallBtn) {
+      recallBtn.classList.toggle("active", !isFree);
+      recallBtn.setAttribute("aria-selected", String(!isFree));
+    }
+    if (freeSec) freeSec.classList.toggle("active", isFree);
+    if (recallSec) recallSec.classList.toggle("active", !isFree);
+
+    if (!isFree) {
+      renderRecallStage();
+      renderHistoryList();
+    } else {
+      updateFreeMatcherAnalysis();
+    }
+  }
+
+  function handleNoteInput(pitchName, timestampMs) {
+    if (!pitchName || !global.MusicTheory) return;
+    const midi = global.MusicTheory.pitchToMidi(pitchName);
+    if (typeof midi !== "number" || isNaN(midi)) return;
+
+    const nowMs = typeof timestampMs === "number" && isFinite(timestampMs)
+      ? timestampMs
+      : (typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now());
+
+    if (typeof highlightPlaybackKey === "function") {
+      highlightPlaybackKey(pitchName, "rh", 240);
+    }
+
+    const noteObj = { midi: Math.round(midi), pitch: pitchName, timeMs: nowMs };
+
+    if (state.subMode === "free") {
+      if (!state.freeListening) return;
+      state.freeNotes.push(noteObj);
+      if (state.freeNotes.length > MAX_CAPTURED_NOTES) {
+        state.freeNotes.shift();
+      }
+      updateFreeMatcherAnalysis();
+    } else {
+      state.recallNotes.push(noteObj);
+      if (state.recallNotes.length > MAX_CAPTURED_NOTES) {
+        state.recallNotes.shift();
+      }
+      renderRecallStage();
+    }
+  }
+
+  function init() {
+    if (state.initialized) return;
+    state.initialized = true;
+
+    // Global matching option listeners
+    const keyModeSelect = document.getElementById("tuneKeyModeSelect");
+    keyModeSelect?.addEventListener("change", () => {
+      state.strictKey = keyModeSelect.value === "exact";
+      if (state.subMode === "free") {
+        updateFreeMatcherAnalysis();
+      } else if (state.recallLastReport && state.recallNotes.length) {
+        gradeRecallAttempt();
+      }
+    });
+
+    const rhythmToggle = document.getElementById("tuneIncludeRhythmToggle");
+    rhythmToggle?.addEventListener("change", () => {
+      state.includeRhythm = Boolean(rhythmToggle.checked);
+      if (state.subMode === "free") {
+        updateFreeMatcherAnalysis();
+      } else if (state.recallLastReport && state.recallNotes.length) {
+        gradeRecallAttempt();
+      }
+    });
+
+    // Sub-mode buttons
+    document.getElementById("tuneTabFreeBtn")?.addEventListener("click", () => setSubMode("free"));
+    document.getElementById("tuneTabRecallBtn")?.addEventListener("click", () => setSubMode("recall"));
+
+    // Free Tune Matcher controls
+    document.getElementById("tuneFreePauseBtn")?.addEventListener("click", toggleFreePause);
+    document.getElementById("tuneFreeUndoBtn")?.addEventListener("click", undoFreeNote);
+    document.getElementById("tuneFreeClearBtn")?.addEventListener("click", clearFreeNotes);
+    document.getElementById("tuneFreePlayMineBtn")?.addEventListener("click", () => {
+      playSequenceAudition(state.freeNotes, { useTimestamps: true });
+    });
+
+    // Recall Test controls
+    populateRecallCategories();
+    populateRecallSongDropdown();
+
+    const catSelect = document.getElementById("tuneRecallCategorySelect");
+    catSelect?.addEventListener("change", () => {
+      state.recallCategory = catSelect.value || "all";
+      populateRecallSongDropdown();
+      selectRecallSong(state.recallSongId);
+    });
+
+    const songSelect = document.getElementById("tuneRecallSongSelect");
+    songSelect?.addEventListener("change", () => {
+      selectRecallSong(songSelect.value);
+    });
+
+    const scopeSelect = document.getElementById("tuneRecallScopeSelect");
+    scopeSelect?.addEventListener("change", () => {
+      state.recallScope = scopeSelect.value || "opening_4";
+      resetRecallAttempt();
+    });
+
+    document.getElementById("tuneRecallRandomBtn")?.addEventListener("click", pickRandomRecallSong);
+    document.getElementById("tuneRecallPreviewBtn")?.addEventListener("click", previewRecallTarget);
+    document.getElementById("tuneRecallHintBtn")?.addEventListener("click", showRecallStartHint);
+    document.getElementById("tuneRecallGradeBtn")?.addEventListener("click", gradeRecallAttempt);
+    document.getElementById("tuneRecallUndoBtn")?.addEventListener("click", undoRecallNote);
+    document.getElementById("tuneRecallResetBtn")?.addEventListener("click", resetRecallAttempt);
+    document.getElementById("tuneRecallPlayMineBtn")?.addEventListener("click", () => {
+      playSequenceAudition(state.recallNotes, { useTimestamps: true });
+    });
+    document.getElementById("tuneRecallOpenRepBtn")?.addEventListener("click", () => {
+      openSongInRepertoire(state.recallSongId);
+    });
+    document.getElementById("tuneClearHistoryBtn")?.addEventListener("click", () => {
+      saveHistoryData({ bestBySong: {}, entries: [] });
+      renderRecallStage();
+      renderHistoryList();
+    });
+
+    updateFreePauseUI();
+    updateFreeMatcherAnalysis();
+    renderRecallStage();
+    renderHistoryList();
+  }
+
+  global.TuneTestLab = {
+    init,
+    handleNoteInput,
+    setSubMode,
+    toggleFreePause,
+    clearFreeNotes,
+    undoFreeNote,
+    selectRecallSong,
+    pickRandomRecallSong,
+    gradeRecallAttempt,
+    resetRecallAttempt,
+    undoRecallNote,
+    showRecallStartHint,
+    previewRecallTarget,
+    stopAudition,
+    openSongInRepertoire,
+    getState: () => ({
+      ...state,
+      freeNotes: [...state.freeNotes],
+      recallNotes: [...state.recallNotes],
+      freeResults: [...state.freeResults]
+    })
+  };
+})(typeof window !== "undefined" ? window : globalThis);

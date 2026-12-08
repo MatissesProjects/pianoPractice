@@ -32,3 +32,6 @@ renderCircleOfFifthsSvg();
 if (window.PianoArcade && typeof window.PianoArcade.init === "function") {
   window.PianoArcade.init();
 }
+if (window.TuneTestLab && typeof window.TuneTestLab.init === "function") {
+  window.TuneTestLab.init();
+}

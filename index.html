@@ -97,6 +97,10 @@
         <span class="mode-icon">🕹️</span>
         <span class="mode-name">Piano Arcade</span>
       </button>
+      <button class="mode-nav-btn" data-mode="tune-test">
+        <span class="mode-icon">🔍</span>
+        <span class="mode-name">Tune Test</span>
+      </button>
     </nav>
 
     <!-- Live MIDI Bar (Persistent across all 6 educational modes) -->
@@ -1313,6 +1317,167 @@
       </div>
     </div>
 
+    <!-- 8. TUNE MATCH & RECALL TEST PANEL -->
+    <div id="panelTuneTest" class="edu-view-panel">
+      <div class="tune-test-box">
+        <div class="tune-test-header">
+          <div>
+            <h2 class="tune-test-heading">🔍 Tune Match &amp; Recall Test</h2>
+            <p class="tune-test-subheading">Play any melody on your piano or MIDI keyboard to see how close it is to existing catalog songs — or test your memory blind against a chosen piece!</p>
+          </div>
+          <div class="tune-test-global-options">
+            <select id="tuneKeyModeSelect" class="arcade-select" aria-label="Key Matching Mode" title="Match in any transposed key or require exact original key">
+              <option value="any" selected>🔄 Any Key (Transposition-Aware)</option>
+              <option value="exact">🎯 Exact Key Only</option>
+            </select>
+            <label class="layer-toggle tune-rhythm-toggle" title="Include tempo-independent rhythm and timing ratios in closeness score">
+              <input type="checkbox" id="tuneIncludeRhythmToggle" checked>
+              <span>⏱️ Rhythm Score</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Sub-Mode Switcher -->
+        <div class="tune-submode-bar" role="tablist" aria-label="Tune Test Modes">
+          <button type="button" id="tuneTabFreeBtn" class="tune-submode-btn active" role="tab" aria-selected="true">
+            <span>🔍 Free Tune Matcher</span>
+            <small>Play anything → rank closest existing songs</small>
+          </button>
+          <button type="button" id="tuneTabRecallBtn" class="tune-submode-btn" role="tab" aria-selected="false">
+            <span>🧪 Recall Test</span>
+            <small>Pick a song → play from memory → get graded</small>
+          </button>
+        </div>
+
+        <!-- SUB-MODE A: FREE TUNE MATCHER -->
+        <div id="tuneFreeSection" class="tune-submode-section active">
+          <div class="tune-capture-card">
+            <div class="tune-capture-topbar">
+              <div class="tune-status-wrap">
+                <span id="tuneFreeStatusPill" class="tune-status-pill is-listening">🎙️ Listening — play notes below!</span>
+                <span id="tuneFreeNoteCountBadge" class="tune-count-badge">0 notes played</span>
+              </div>
+              <div class="tune-capture-actions">
+                <button type="button" id="tuneFreePauseBtn" class="range-shift-btn" title="Pause or resume note capture">⏸ Pause</button>
+                <button type="button" id="tuneFreeUndoBtn" class="range-shift-btn" title="Remove the last played note">↩ Undo</button>
+                <button type="button" id="tuneFreePlayMineBtn" class="range-shift-btn" title="Play back your captured melody">🔊 Play Mine</button>
+                <button type="button" id="tuneFreeClearBtn" class="play-btn tune-clear-btn" title="Clear played notes and start a new tune">🔄 New Tune</button>
+              </div>
+            </div>
+
+            <!-- Live Played Notes Strip & Mini Contour SVG -->
+            <div class="tune-contour-wrap">
+              <svg id="tuneFreeContourSvg" class="tune-contour-svg" viewBox="0 0 640 84" preserveAspectRatio="none" aria-label="Played melody contour"></svg>
+            </div>
+            <div id="tuneFreeNoteRibbon" class="tune-note-ribbon">
+              <span class="tune-ribbon-placeholder">Play 3+ notes on your MIDI keyboard or the on-screen piano dock below to start matching against all 80+ catalog songs…</span>
+            </div>
+          </div>
+
+          <!-- Ranked Matches Workspace -->
+          <div class="tune-match-layout">
+            <div class="tune-spotlight-col">
+              <div id="tuneSpotlightCard" class="tune-spotlight-card">
+                <div class="tune-empty-state">
+                  <div class="tune-empty-icon">🎹</div>
+                  <h3>Play a melody to discover your closest match</h3>
+                  <p>Try playing a recognizable hook — like <strong>Ode to Joy</strong> (<code>E4 E4 F4 G4 G4 F4 E4 D4</code>), <strong>Mary Had a Little Lamb</strong>, or <strong>Jingle Bells</strong> — in <em>any</em> key or octave!</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="tune-leaderboard-col">
+              <div class="tune-leaderboard-header">
+                <h3>🏆 Closest Existing Songs</h3>
+                <span id="tuneMatchConfidenceNote" class="tune-confidence-note">Waiting for notes…</span>
+              </div>
+              <div id="tuneLeaderboardList" class="tune-leaderboard-list">
+                <div class="tune-leaderboard-empty">Matches will appear here as soon as you play at least 3 notes.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB-MODE B: RECALL / MEMORY TEST -->
+        <div id="tuneRecallSection" class="tune-submode-section">
+          <div class="tune-recall-setup-card">
+            <div class="tune-recall-controls">
+              <div class="tune-control-group">
+                <label for="tuneRecallCategorySelect" class="tune-control-label">Filter Tier</label>
+                <select id="tuneRecallCategorySelect" class="arcade-select">
+                  <option value="all">All Catalog Songs</option>
+                </select>
+              </div>
+              <div class="tune-control-group tune-song-select-group">
+                <label for="tuneRecallSongSelect" class="tune-control-label">Target Song</label>
+                <select id="tuneRecallSongSelect" class="arcade-select"></select>
+              </div>
+              <div class="tune-control-group">
+                <label for="tuneRecallScopeSelect" class="tune-control-label">Test Length</label>
+                <select id="tuneRecallScopeSelect" class="arcade-select">
+                  <option value="opening_4" selected>First 4 Bars (Quick Test)</option>
+                  <option value="opening_8">First 8 Bars (Section)</option>
+                  <option value="full">Full Song Melody</option>
+                </select>
+              </div>
+              <div class="tune-recall-quick-btns">
+                <button type="button" id="tuneRecallRandomBtn" class="range-shift-btn" title="Pick a random song from the current filter">🎲 Random Song</button>
+                <button type="button" id="tuneRecallPreviewBtn" class="range-shift-btn" title="Hear the target melody once before playing">🔊 Hear Preview</button>
+                <button type="button" id="tuneRecallHintBtn" class="range-shift-btn" title="Reveal and highlight only the first note">💡 Start Note Hint</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Active Recall Test Stage -->
+          <div class="tune-recall-stage-card">
+            <div class="tune-recall-stage-head">
+              <div>
+                <div class="tune-recall-kicker">BLIND RECALL TEST</div>
+                <h3 id="tuneRecallTargetTitle" class="tune-recall-target-title">Select a song to begin</h3>
+                <div id="tuneRecallTargetMeta" class="tune-recall-target-meta">Play the melody from memory — sheet music is hidden!</div>
+              </div>
+              <div class="tune-recall-progress-box">
+                <span id="tuneRecallProgressText" class="tune-count-badge">0 / 0 notes</span>
+                <span id="tuneRecallBestBadge" class="tune-best-badge">Best: --</span>
+              </div>
+            </div>
+
+            <div class="tune-recall-progress-track">
+              <div id="tuneRecallProgressFill" class="tune-recall-progress-fill" style="width:0%;"></div>
+            </div>
+
+            <div id="tuneRecallHintBanner" class="tune-hint-banner" style="display:none;"></div>
+
+            <div id="tuneRecallNoteRibbon" class="tune-note-ribbon">
+              <span class="tune-ribbon-placeholder">Start playing on your piano or MIDI keyboard when ready — then click “Finish &amp; Grade Test”!</span>
+            </div>
+
+            <div class="tune-recall-actions">
+              <button type="button" id="tuneRecallGradeBtn" class="play-btn tune-grade-btn">✅ Finish &amp; Grade Test</button>
+              <button type="button" id="tuneRecallUndoBtn" class="range-shift-btn">↩ Undo Note</button>
+              <button type="button" id="tuneRecallResetBtn" class="range-shift-btn">🔄 Restart Attempt</button>
+              <button type="button" id="tuneRecallPlayMineBtn" class="range-shift-btn">🔊 Play My Take</button>
+              <button type="button" id="tuneRecallOpenRepBtn" class="range-shift-btn">🎼 Open in Repertoire</button>
+            </div>
+          </div>
+
+          <!-- Recall Test Report Card (hidden until graded) -->
+          <div id="tuneRecallReportCard" class="tune-report-card" style="display:none;"></div>
+
+          <!-- Recent Test History -->
+          <div class="tune-history-card">
+            <div class="tune-history-header">
+              <h4>📊 Recent Recall Test Results</h4>
+              <button type="button" id="tuneClearHistoryBtn" class="range-shift-btn tune-clear-hist-btn">🗑️ Clear History</button>
+            </div>
+            <div id="tuneHistoryList" class="tune-history-list">
+              <div class="tune-leaderboard-empty">No completed recall tests yet — finish a test above to track your accuracy!</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- SHARED PERSISTENT BOTTOM DOCK (Across all educational modes) -->
     <div class="shared-piano-dock" id="sharedPianoDock">
       <!-- SHIFTABLE PIANO KEYBOARD SECTION (C2 - C5 BY DEFAULT) -->
@@ -1657,6 +1822,7 @@
   <script src="js/games/pong.js"></script>
   <script src="js/games/tetris.js"></script>
   <script src="js/games/snake.js"></script>
+  <script src="js/tune-test.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

@@ -29,6 +29,10 @@ function handleEducationalNoteInput(pitchName) {
     if (window.PianoArcade && typeof window.PianoArcade.handleNoteInput === "function") {
       window.PianoArcade.handleNoteInput(pitchName);
     }
+  } else if (activeEducationalMode === "tune-test") {
+    if (window.TuneTestLab && typeof window.TuneTestLab.handleNoteInput === "function") {
+      window.TuneTestLab.handleNoteInput(pitchName);
+    }
   } else {
     if (typeof highlightPlaybackKey === "function") highlightPlaybackKey(pitchName, "rh", 250);
   }
@@ -44,7 +48,8 @@ function initModeNavigation() {
     "scales": document.getElementById("panelScales"),
     "rhythm": document.getElementById("panelRhythm"),
     "theory": document.getElementById("panelTheory"),
-    "arcade": document.getElementById("panelArcade")
+    "arcade": document.getElementById("panelArcade"),
+    "tune-test": document.getElementById("panelTuneTest")
   };
 
   navButtons.forEach(btn => {
@@ -71,6 +76,11 @@ function initModeNavigation() {
       if (activeEducationalMode === "arcade") {
         if (window.PianoArcade && typeof window.PianoArcade.stopActiveGame === "function") {
           window.PianoArcade.stopActiveGame();
+        }
+      }
+      if (activeEducationalMode === "tune-test") {
+        if (window.TuneTestLab && typeof window.TuneTestLab.stopAudition === "function") {
+          window.TuneTestLab.stopAudition();
         }
       }
 
