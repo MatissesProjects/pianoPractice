@@ -29,7 +29,15 @@
     recallHintShown: false,
 
     // Active audition timers
-    auditionTimers: []
+    auditionTimers: [],
+
+    // Live Singing / Humming Microphone state
+    micActive: false,
+    micAudio: null,
+    micTracker: null,
+    micSegmenter: null,
+    micRafId: null,
+    micBoost: 1.6
   };
 
   function getSongs() {
@@ -313,6 +321,12 @@
       ? `+${result.keyBonus} Bonus`
       : (result.transpositionShift === 0 ? "Exact" : `${result.transpositionShift > 0 ? "+" : ""}${result.transpositionShift} st`);
 
+    const notesSrc = state.subMode === "recall" ? state.recallNotes : state.freeNotes;
+    const vocalNotes = notesSrc.filter(n => typeof n.vocalAbsCents === "number");
+    const avgVocalCents = vocalNotes.length
+      ? +(vocalNotes.reduce((s, n) => s + n.vocalAbsCents, 0) / vocalNotes.length).toFixed(1)
+      : null;
+
     return `
       <div class="tune-metrics-grid">
         <div class="tune-metric-box">
@@ -328,8 +342,8 @@
           <span class="tune-metric-val">${escapeHtml(rhythmDisplay)}</span>
         </div>
         <div class="tune-metric-box">
-          <span class="tune-metric-label">Key Bonus</span>
-          <span class="tune-metric-val">${escapeHtml(keyDisplay)}</span>
+          <span class="tune-metric-label">${avgVocalCents !== null ? "Vocal Tuning" : "Key Bonus"}</span>
+          <span class="tune-metric-val">${escapeHtml(avgVocalCents !== null ? `±${avgVocalCents}¢` : keyDisplay)}</span>
         </div>
       </div>
     `;
@@ -520,6 +534,8 @@
     state.freeResults = [];
     state.selectedMatchSongId = null;
     state.freeListening = true;
+    if (state.micSegmenter) state.micSegmenter.reset();
+    if (state.micActive && state.micAudio) state.micAudio.startVoiceRecording();
     updateFreePauseUI();
     updateFreeMatcherAnalysis();
   }
@@ -607,6 +623,8 @@
     state.recallNotes = [];
     state.recallLastReport = null;
     state.recallHintShown = false;
+    if (state.micSegmenter) state.micSegmenter.reset();
+    if (state.micActive && state.micAudio) state.micAudio.startVoiceRecording();
     renderRecallStage();
   }
 
@@ -856,7 +874,152 @@
     }
   }
 
-  function handleNoteInput(pitchName, timestampMs) {
+  // --------------------------------------------------------------------------
+  // SINGING / HUMMING MICROPHONE INPUT (Powered by VocalStudio DSP)
+  // --------------------------------------------------------------------------
+
+  function showVocalError(msg) {
+    const el = document.getElementById("tuneVocalErrorBanner");
+    if (!el) return;
+    if (!msg) {
+      el.style.display = "none";
+      el.textContent = "";
+    } else {
+      el.style.display = "block";
+      el.textContent = msg;
+    }
+  }
+
+  function updateMicToggleUI() {
+    const btn = document.getElementById("tuneMicToggleBtn");
+    const monitor = document.getElementById("tuneVocalMonitorBar");
+    if (btn) {
+      btn.classList.toggle("is-mic-live", state.micActive);
+      btn.textContent = state.micActive ? "🔴 Stop Singing Mic" : "🎙️ Sing / Hum (Mic)";
+    }
+    if (monitor) {
+      monitor.style.display = state.micActive ? "flex" : "none";
+    }
+  }
+
+  function ensureVocalPipeline() {
+    const mods = global.VocalStudioModules;
+    if (!mods || !mods.PitchEngine) return false;
+    if (!state.micTracker) {
+      state.micTracker = new mods.PitchEngine.VocalPitchTracker({ rmsGate: 0.005 });
+    }
+    if (!state.micSegmenter) {
+      state.micSegmenter = new mods.PitchEngine.VocalNoteSegmenter({ minNoteMs: 110 });
+    }
+    if (!state.micAudio && mods.VocalAudio && mods.VocalAudio.VocalAudioEngine) {
+      state.micAudio = new mods.VocalAudio.VocalAudioEngine();
+      state.micAudio.setMicGain(state.micBoost);
+    }
+    return true;
+  }
+
+  function ingestVocalTelemetry(telemetry) {
+    if (!ensureVocalPipeline()) return null;
+    const nowMs = (telemetry && typeof telemetry.timestampMs === "number") ? telemetry.timestampMs : Date.now();
+
+    const noteEl = document.getElementById("tuneVocalLiveNote");
+    const centsEl = document.getElementById("tuneVocalLiveCents");
+    const levelFill = document.getElementById("tuneVocalLevelFill");
+    const lockFill = document.getElementById("tuneVocalLockFill");
+
+    if (levelFill) {
+      const pct = telemetry && telemetry.rms ? Math.min(100, Math.round(telemetry.rms * 500)) : 0;
+      levelFill.style.width = `${pct}%`;
+    }
+
+    if (telemetry && telemetry.voiced && telemetry.centerNoteInfo) {
+      if (noteEl) noteEl.textContent = telemetry.centerNoteInfo.pitch;
+      if (centsEl) {
+        const c = telemetry.centerNoteInfo.cents;
+        centsEl.textContent = `${c > 0 ? "+" : ""}${c.toFixed(0)}¢`;
+      }
+    } else {
+      if (noteEl) noteEl.textContent = "--";
+      if (centsEl) centsEl.textContent = "-- ¢";
+    }
+
+    const committed = state.micSegmenter.process(telemetry);
+    if (lockFill) {
+      const p = committed ? 1 : state.micSegmenter.getPendingProgress(nowMs);
+      lockFill.style.width = `${Math.round(p * 100)}%`;
+    }
+
+    if (committed && committed.pitch) {
+      handleNoteInput(committed.pitch, committed.timeMs, {
+        vocalCents: committed.avgCents,
+        vocalAbsCents: committed.avgAbsCents,
+        source: "voice"
+      });
+    }
+    return committed;
+  }
+
+  function micTickLoop(nowMs) {
+    if (!state.micActive || !state.micAudio || !state.micTracker) return;
+    const read = state.micAudio.readMicBuffer();
+    if (read) {
+      const telemetry = state.micTracker.processFrame(read.buffer, read.sampleRate, nowMs);
+      ingestVocalTelemetry(telemetry);
+    }
+    if (typeof requestAnimationFrame === "function") {
+      state.micRafId = requestAnimationFrame(micTickLoop);
+    }
+  }
+
+  async function startMic() {
+    if (!ensureVocalPipeline() || !state.micAudio) {
+      showVocalError("Vocal microphone engine is unavailable. Reload the page to initialize Vocal Studio DSP.");
+      return false;
+    }
+    try {
+      showVocalError("");
+      await state.micAudio.startMicrophone({ rawMusicMode: true });
+      state.micAudio.setMicGain(state.micBoost);
+      state.micTracker.reset();
+      state.micSegmenter.reset();
+      state.micAudio.startVoiceRecording();
+      state.micActive = true;
+      updateMicToggleUI();
+      if (typeof requestAnimationFrame === "function") {
+        state.micRafId = requestAnimationFrame(micTickLoop);
+      }
+      return true;
+    } catch (err) {
+      state.micActive = false;
+      updateMicToggleUI();
+      showVocalError(`Microphone error: ${err && err.message ? err.message : "Allow mic permission (localhost or HTTPS required)."}`);
+      return false;
+    }
+  }
+
+  function stopMic() {
+    state.micActive = false;
+    if (state.micRafId !== null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(state.micRafId);
+      state.micRafId = null;
+    }
+    if (state.micAudio) {
+      state.micAudio.stopMicrophone();
+    }
+    if (state.micTracker) state.micTracker.reset();
+    if (state.micSegmenter) state.micSegmenter.reset();
+    updateMicToggleUI();
+  }
+
+  function toggleMic() {
+    if (state.micActive) {
+      stopMic();
+      return Promise.resolve(false);
+    }
+    return startMic();
+  }
+
+  function handleNoteInput(pitchName, timestampMs, meta = {}) {
     if (!pitchName || !global.MusicTheory) return;
     const midi = global.MusicTheory.pitchToMidi(pitchName);
     if (typeof midi !== "number" || isNaN(midi)) return;
@@ -869,7 +1032,14 @@
       highlightPlaybackKey(pitchName, "rh", 240);
     }
 
-    const noteObj = { midi: Math.round(midi), pitch: pitchName, timeMs: nowMs };
+    const noteObj = {
+      midi: Math.round(midi),
+      pitch: pitchName,
+      timeMs: nowMs,
+      vocalCents: typeof meta.vocalCents === "number" ? meta.vocalCents : null,
+      vocalAbsCents: typeof meta.vocalAbsCents === "number" ? meta.vocalAbsCents : null,
+      source: meta.source || "piano"
+    };
 
     if (state.subMode === "free") {
       if (!state.freeListening) return;
@@ -892,6 +1062,23 @@
     state.initialized = true;
 
     // Global matching option listeners
+    document.getElementById("tuneMicToggleBtn")?.addEventListener("click", toggleMic);
+    const boostSlider = document.getElementById("tuneVocalBoostSlider");
+    boostSlider?.addEventListener("input", () => {
+      state.micBoost = Number(boostSlider.value) / 10;
+      const valEl = document.getElementById("tuneVocalBoostVal");
+      if (valEl) valEl.textContent = `${state.micBoost.toFixed(1)}x`;
+      if (state.micAudio) state.micAudio.setMicGain(state.micBoost);
+    });
+    document.getElementById("tuneHearVoiceBtn")?.addEventListener("click", () => {
+      if (!state.micAudio || !state.micAudio.hasVoiceRecording()) {
+        showVocalError("Sing a tune with the microphone active first to hear your recording back.");
+        return;
+      }
+      showVocalError("");
+      state.micAudio.playLastVoiceRecording();
+    });
+
     const keyModeSelect = document.getElementById("tuneKeyModeSelect");
     keyModeSelect?.addEventListener("change", () => {
       state.strictKey = keyModeSelect.value === "exact";
@@ -985,6 +1172,10 @@
     showRecallStartHint,
     previewRecallTarget,
     stopAudition,
+    startMic,
+    stopMic,
+    toggleMic,
+    ingestVocalTelemetry,
     openSongInRepertoire,
     getState: () => ({
       ...state,

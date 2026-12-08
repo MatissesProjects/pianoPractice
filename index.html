@@ -1328,9 +1328,10 @@
         <div class="tune-test-header">
           <div>
             <h2 class="tune-test-heading">🔍 Tune Match &amp; Recall Test</h2>
-            <p class="tune-test-subheading">Play any melody on your piano or MIDI keyboard to see how close it is to existing catalog songs — or test your memory blind against a chosen piece!</p>
+            <p class="tune-test-subheading">Play on piano/MIDI <strong>or sing/hum into your microphone</strong> to see how close your tune is to existing catalog songs — or test your memory blind!</p>
           </div>
           <div class="tune-test-global-options">
+            <button type="button" id="tuneMicToggleBtn" class="play-btn tune-mic-btn" title="Use your microphone to sing or hum notes directly into Tune Test">🎙️ Sing / Hum (Mic)</button>
             <select id="tuneKeyModeSelect" class="arcade-select" aria-label="Key Matching Mode" title="Match in any transposed key or require exact original key">
               <option value="any" selected>🔄 Any Key (Transposition-Aware)</option>
               <option value="exact">🎯 Exact Key Only</option>
@@ -1341,6 +1342,28 @@
             </label>
           </div>
         </div>
+
+        <!-- Live Singing / Humming Mic Monitor Strip (shown when Vocal Mic is active) -->
+        <div id="tuneVocalMonitorBar" class="tune-vocal-monitor" style="display:none;">
+          <div class="tune-vocal-readout">
+            <span class="tune-vocal-live-dot"></span>
+            <span>🎤 Singing:</span>
+            <strong id="tuneVocalLiveNote" class="tune-vocal-note">--</strong>
+            <span id="tuneVocalLiveCents" class="tune-vocal-cents">-- ¢</span>
+          </div>
+          <div class="tune-vocal-meters">
+            <span class="tune-vocal-lbl">Level</span>
+            <div class="tune-vocal-bar-track"><div id="tuneVocalLevelFill" class="tune-vocal-bar-fill"></div></div>
+            <span class="tune-vocal-lbl">Note Lock</span>
+            <div class="tune-vocal-bar-track"><div id="tuneVocalLockFill" class="tune-vocal-lock-fill"></div></div>
+          </div>
+          <div class="tune-vocal-controls">
+            <label class="tune-vocal-lbl" for="tuneVocalBoostSlider">Boost <span id="tuneVocalBoostVal">1.6x</span></label>
+            <input type="range" id="tuneVocalBoostSlider" min="10" max="40" value="16" style="width:68px;">
+            <button type="button" id="tuneHearVoiceBtn" class="range-shift-btn" title="Listen back to your sung vocal take">🎧 Hear My Singing</button>
+          </div>
+        </div>
+        <div id="tuneVocalErrorBanner" class="tune-hint-banner" style="display:none;"></div>
 
         <!-- Sub-Mode Switcher -->
         <div class="tune-submode-bar" role="tablist" aria-label="Tune Test Modes">

@@ -83,6 +83,9 @@ function initModeNavigation() {
         if (window.TuneTestLab && typeof window.TuneTestLab.stopAudition === "function") {
           window.TuneTestLab.stopAudition();
         }
+        if (window.TuneTestLab && typeof window.TuneTestLab.stopMic === "function") {
+          window.TuneTestLab.stopMic();
+        }
       }
       if (activeEducationalMode === "vocal-studio") {
         if (window._pianoVocalStudioInstance && typeof window._pianoVocalStudioInstance.stopMic === "function") {
