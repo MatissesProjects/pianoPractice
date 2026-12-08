@@ -362,6 +362,8 @@
     let vibRateSum = 0;
     let vibDepthSum = 0;
     let vibCount = 0;
+    const rmsList = [];
+    const onsetErrors = [];
 
     for (let i = 0; i < valid.length; i++) {
       const s = valid[i];
@@ -379,6 +381,30 @@
         vibDepthSum += s.vibratoDepthCents;
         vibCount++;
       }
+      if (typeof s.rms === "number" && s.rms > 0) {
+        rmsList.push(s.rms);
+      }
+      if (s.isOnset) {
+        onsetErrors.push(s.cents);
+      }
+    }
+
+    // Breath Support Steadiness (coefficient of variation of RMS volume during sustained notes)
+    let breathSupportScore = null;
+    if (rmsList.length >= 4) {
+      const rmsMean = rmsList.reduce((a, b) => a + b, 0) / rmsList.length;
+      if (rmsMean > 1e-5) {
+        const rmsVar = rmsList.reduce((acc, v) => acc + Math.pow(v - rmsMean, 2), 0) / rmsList.length;
+        const cv = Math.sqrt(rmsVar) / rmsMean; // lower CV = steadier airflow
+        breathSupportScore = Math.max(0, Math.min(100, Math.round((1 - Math.min(1, cv * 0.9)) * 100)));
+      }
+    }
+
+    // Clean Attack / Anti-Scoop Score
+    let attackScore = null;
+    if (onsetErrors.length >= 2) {
+      const avgOnsetAbs = onsetErrors.reduce((a, c) => a + Math.abs(c), 0) / onsetErrors.length;
+      attackScore = Math.max(0, Math.min(100, Math.round((1 - Math.min(1, avgOnsetAbs / 80)) * 100)));
     }
 
     const n = valid.length;
@@ -419,6 +445,12 @@
     if (avgStabilityCents > cfg.maxJitterCents) {
       coachingTips.push(`Pitch steadiness averaged ±${avgStabilityCents}¢ — practice holding long "Oo" or "Ee" tones at comfortable volume to smooth out breath pressure.`);
     }
+    if (breathSupportScore !== null && breathSupportScore < 70) {
+      coachingTips.push(`Breath airflow fluctuated (${breathSupportScore}% steadiness) — keep lower ribs gently expanded through phrase endings so volume doesn't sag.`);
+    }
+    if (attackScore !== null && attackScore < 72) {
+      coachingTips.push(`Note attacks scooped slightly (${attackScore}% clean attack) — hear the pitch mentally before exhaling so you land right on center.`);
+    }
     if (avgVibratoRateHz > 0) {
       if (avgVibratoRateHz >= 4.5 && avgVibratoRateHz <= 7.0 && avgVibratoDepthCents <= 65) {
         coachingTips.push(`Healthy natural vibrato detected (${avgVibratoRateHz} Hz, ±${avgVibratoDepthCents}¢)!`);
@@ -446,6 +478,8 @@
       avgStabilityCents,
       avgVibratoRateHz,
       avgVibratoDepthCents,
+      breathSupportScore,
+      attackScore,
       overallScore,
       grade,
       qualifiedTier,

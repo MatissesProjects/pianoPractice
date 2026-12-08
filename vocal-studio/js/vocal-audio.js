@@ -32,10 +32,18 @@
       // Mic graph nodes
       this.mediaStream = null;
       this.micSourceNode = null;
+      this.micGainNode = null;
       this.hpfNode = null;
       this.lpfNode = null;
       this.analyserNode = null;
       this.timeDomainBuffer = null;
+
+      // Voice recording state ("Hear Yourself")
+      this.mediaRecorder = null;
+      this.recordedChunks = [];
+      this.lastRecordingUrl = null;
+      this.playbackAudioEl = null;
+      this.isRecordingVoice = false;
 
       // Synth output bus
       this.synthMasterGain = null;
@@ -48,7 +56,8 @@
       this.selectedInputId = "";
       this.selectedOutputId = "";
       this.rawMusicMode = true; // echoCancellation/noiseSuppression/autoGainControl OFF for singing!
-      this.noiseGateRms = 0.012;
+      this.micGain = 1.6;       // Gentle pre-boost for Raw Vocal Mode quiet mics (1.0x - 4.0x)
+      this.noiseGateRms = 0.005;
       this.hardwareChannelCount = 2;
       this.sinkBridgeAudioEl = null;
       this.mediaStreamDest = null;
@@ -135,6 +144,10 @@
       this.mediaStream = stream;
       this.micSourceNode = ctx.createMediaStreamSource(stream);
 
+      // Gentle pre-boost gain node so quiet mics in Raw Vocal Mode track effortlessly
+      this.micGainNode = ctx.createGain();
+      this.micGainNode.gain.value = this.micGain;
+
       // Vocal Pre-Conditioning Chain: 65 Hz HPF + 1400 Hz LPF (never connected to speakers -> zero feedback!)
       this.hpfNode = ctx.createBiquadFilter();
       this.hpfNode.type = "highpass";
@@ -151,7 +164,8 @@
       this.analyserNode.smoothingTimeConstant = 0;
       this.timeDomainBuffer = new Float32Array(this.analyserNode.fftSize);
 
-      this.micSourceNode.connect(this.hpfNode);
+      this.micSourceNode.connect(this.micGainNode);
+      this.micGainNode.connect(this.hpfNode);
       this.hpfNode.connect(this.lpfNode);
       this.lpfNode.connect(this.analyserNode);
 
@@ -159,9 +173,79 @@
       return { sampleRate: ctx.sampleRate, fftSize: this.analyserNode.fftSize };
     }
 
+    setMicGain(gainMultiplier) {
+      this.micGain = Math.max(0.5, Math.min(4.0, Number(gainMultiplier) || 1.6));
+      if (this.micGainNode && this.audioCtx) {
+        this.micGainNode.gain.setTargetAtTime(this.micGain, this.audioCtx.currentTime, 0.015);
+      }
+    }
+
+    startVoiceRecording() {
+      this.stopVoiceRecording();
+      if (!this.isMicActive || !this.mediaStream || typeof MediaRecorder === "undefined") return false;
+      try {
+        this.recordedChunks = [];
+        this.mediaRecorder = new MediaRecorder(this.mediaStream);
+        this.mediaRecorder.ondataavailable = (e) => {
+          if (e && e.data && e.data.size > 0) this.recordedChunks.push(e.data);
+        };
+        this.mediaRecorder.onstop = () => {
+          this.isRecordingVoice = false;
+          if (this.recordedChunks.length && typeof Blob !== "undefined" && typeof URL !== "undefined" && URL.createObjectURL) {
+            if (this.lastRecordingUrl && URL.revokeObjectURL) {
+              try { URL.revokeObjectURL(this.lastRecordingUrl); } catch (e) {}
+            }
+            const blob = new Blob(this.recordedChunks, { type: this.mediaRecorder.mimeType || "audio/webm" });
+            this.lastRecordingUrl = URL.createObjectURL(blob);
+          }
+        };
+        this.mediaRecorder.start(250);
+        this.isRecordingVoice = true;
+        return true;
+      } catch (e) {
+        this.isRecordingVoice = false;
+        return false;
+      }
+    }
+
+    stopVoiceRecording() {
+      if (this.mediaRecorder && this.mediaRecorder.state && this.mediaRecorder.state !== "inactive") {
+        try { this.mediaRecorder.stop(); } catch (e) {}
+      }
+      this.isRecordingVoice = false;
+    }
+
+    hasVoiceRecording() {
+      return Boolean(this.lastRecordingUrl || (this.recordedChunks && this.recordedChunks.length));
+    }
+
+    async playLastVoiceRecording() {
+      if (this.isRecordingVoice) this.stopVoiceRecording();
+      if (!this.lastRecordingUrl && this.recordedChunks.length && typeof Blob !== "undefined" && typeof URL !== "undefined") {
+        const blob = new Blob(this.recordedChunks, { type: "audio/webm" });
+        this.lastRecordingUrl = URL.createObjectURL(blob);
+      }
+      if (!this.lastRecordingUrl || typeof Audio === "undefined") return false;
+      try {
+        if (this.playbackAudioEl) {
+          this.playbackAudioEl.pause();
+        }
+        this.playbackAudioEl = new Audio(this.lastRecordingUrl);
+        if (this.selectedOutputId && typeof this.playbackAudioEl.setSinkId === "function") {
+          await this.playbackAudioEl.setSinkId(this.selectedOutputId).catch(() => {});
+        }
+        await this.playbackAudioEl.play();
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
     stopMicrophone() {
+      this.stopVoiceRecording();
       this.isMicActive = false;
       try { if (this.micSourceNode) this.micSourceNode.disconnect(); } catch (e) {}
+      try { if (this.micGainNode) this.micGainNode.disconnect(); } catch (e) {}
       try { if (this.hpfNode) this.hpfNode.disconnect(); } catch (e) {}
       try { if (this.lpfNode) this.lpfNode.disconnect(); } catch (e) {}
       try { if (this.analyserNode) this.analyserNode.disconnect(); } catch (e) {}
@@ -170,6 +254,7 @@
       }
       this.mediaStream = null;
       this.micSourceNode = null;
+      this.micGainNode = null;
       this.hpfNode = null;
       this.lpfNode = null;
       this.analyserNode = null;
@@ -355,6 +440,14 @@
     destroy() {
       this.stopMicrophone();
       this.stopAllSynthVoices();
+      if (this.playbackAudioEl) {
+        try { this.playbackAudioEl.pause(); } catch (e) {}
+        this.playbackAudioEl = null;
+      }
+      if (this.lastRecordingUrl && typeof URL !== "undefined" && URL.revokeObjectURL) {
+        try { URL.revokeObjectURL(this.lastRecordingUrl); } catch (e) {}
+        this.lastRecordingUrl = null;
+      }
       if (this.sinkBridgeAudioEl) {
         try { this.sinkBridgeAudioEl.pause(); this.sinkBridgeAudioEl.srcObject = null; } catch (e) {}
         this.sinkBridgeAudioEl = null;

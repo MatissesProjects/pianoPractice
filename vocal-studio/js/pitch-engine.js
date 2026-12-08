@@ -50,9 +50,9 @@
   function detectPitchYIN(buffer, sampleRate, options = {}) {
     const minFreq = options.minFreq || 65;      // ~C2
     const maxFreq = options.maxFreq || 1250;    // ~D#6
-    const yinThreshold = typeof options.yinThreshold === "number" ? options.yinThreshold : 0.15;
-    const minClarity = typeof options.minClarity === "number" ? options.minClarity : 0.78;
-    const rmsGate = typeof options.rmsGate === "number" ? options.rmsGate : 0.012;
+    const yinThreshold = typeof options.yinThreshold === "number" ? options.yinThreshold : 0.20;
+    const minClarity = typeof options.minClarity === "number" ? options.minClarity : 0.72;
+    const rmsGate = typeof options.rmsGate === "number" ? options.rmsGate : 0.005;
 
     const { rms, peak, db } = computeFrameRms(buffer);
     if (!buffer || buffer.length < 256 || !sampleRate || rms < rmsGate) {
@@ -170,9 +170,9 @@
       this.a4Hz = options.a4Hz || 440;
       this.minFreq = options.minFreq || 65;
       this.maxFreq = options.maxFreq || 1250;
-      this.rmsGate = typeof options.rmsGate === "number" ? options.rmsGate : 0.012;
-      this.yinThreshold = typeof options.yinThreshold === "number" ? options.yinThreshold : 0.15;
-      this.minClarity = typeof options.minClarity === "number" ? options.minClarity : 0.78;
+      this.rmsGate = typeof options.rmsGate === "number" ? options.rmsGate : 0.005;
+      this.yinThreshold = typeof options.yinThreshold === "number" ? options.yinThreshold : 0.20;
+      this.minClarity = typeof options.minClarity === "number" ? options.minClarity : 0.72;
       this.vibratoWindowMs = options.vibratoWindowMs || 260;
 
       this.reset();
@@ -369,9 +369,165 @@
     }
   }
 
+  /**
+   * Converts continuous 60 FPS vocal pitch telemetry into clean, discrete sung notes.
+   * - Filters out brief glides/scoops (`minNoteMs`)
+   * - Absorbs normal vocal vibrato without splitting sustained notes (`hysteresisCents`)
+   * - Detects repeated identical sung notes (e.g. "E4 E4" in Ode to Joy) via either
+   *   a brief silence/consonant gap OR an RMS volume dip + re-attack envelope!
+   */
+  class VocalNoteSegmenter {
+    constructor(options = {}) {
+      this.minNoteMs = typeof options.minNoteMs === "number" ? options.minNoteMs : 110;
+      this.hysteresisCents = typeof options.hysteresisCents === "number" ? options.hysteresisCents : 65;
+      this.silenceGapMs = typeof options.silenceGapMs === "number" ? options.silenceGapMs : 50;
+      this.reattackDipRatio = typeof options.reattackDipRatio === "number" ? options.reattackDipRatio : 0.55;
+      this.reattackRiseRatio = typeof options.reattackRiseRatio === "number" ? options.reattackRiseRatio : 1.45;
+      this.minReattackMs = typeof options.minReattackMs === "number" ? options.minReattackMs : 140;
+      this.reset();
+    }
+
+    reset() {
+      this._candidateMidi = null;
+      this._candidateStartMs = null;
+      this._candidateCentErrors = [];
+      this._candidateRmsPeak = 0;
+
+      this._activeMidi = null;
+      this._activeStartMs = null;
+      this._activeEmitted = false;
+      this._activeRmsPeak = 0;
+      this._activeRmsDip = Infinity;
+      this._activeSawDip = false;
+      this._silenceSinceMs = null;
+    }
+
+    /**
+     * Feeds one `VocalPitchTracker` telemetry frame and returns a newly committed note event
+     * `{ midi, pitch, timeMs, avgCents, avgAbsCents, stabilityCents }` when a sung note locks,
+     * or `null` while sustaining / silent.
+     */
+    process(telemetry) {
+      const now = (telemetry && typeof telemetry.timestampMs === "number") ? telemetry.timestampMs : Date.now();
+
+      if (!telemetry || !telemetry.voiced || typeof telemetry.centerMidi !== "number") {
+        if (this._silenceSinceMs === null) this._silenceSinceMs = now;
+        if ((now - this._silenceSinceMs) >= this.silenceGapMs) {
+          this._candidateMidi = null;
+          this._candidateStartMs = null;
+          this._candidateCentErrors = [];
+          this._activeMidi = null;
+          this._activeEmitted = false;
+          this._activeSawDip = false;
+          this._activeRmsPeak = 0;
+          this._activeRmsDip = Infinity;
+        }
+        return null;
+      }
+
+      this._silenceSinceMs = null;
+      const midiFloat = telemetry.centerMidi;
+      const nearestMidi = Math.round(midiFloat);
+      const rms = typeof telemetry.rms === "number" ? telemetry.rms : 0.05;
+
+      // Case 1: Currently sustaining an already-emitted note
+      if (this._activeMidi !== null && this._activeEmitted) {
+        const centsFromActive = Math.abs((midiFloat - this._activeMidi) * 100);
+        if (centsFromActive <= this.hysteresisCents) {
+          // Track RMS envelope to catch repeated-note re-articulations ("la-la" on same pitch)
+          if (rms > this._activeRmsPeak) this._activeRmsPeak = rms;
+          if (rms < this._activeRmsPeak * this.reattackDipRatio) {
+            this._activeSawDip = true;
+            if (rms < this._activeRmsDip) this._activeRmsDip = rms;
+          } else if (
+            this._activeSawDip &&
+            (now - this._activeStartMs) >= this.minReattackMs &&
+            rms >= this._activeRmsDip * this.reattackRiseRatio
+          ) {
+            // Re-articulated same pitch! Emit a fresh note event
+            this._activeStartMs = now;
+            this._activeRmsPeak = rms;
+            this._activeRmsDip = Infinity;
+            this._activeSawDip = false;
+            const cErr = +((midiFloat - this._activeMidi) * 100).toFixed(1);
+            return {
+              midi: this._activeMidi,
+              pitch: VocalTheory.midiToPitch(this._activeMidi),
+              timeMs: now,
+              avgCents: cErr,
+              avgAbsCents: Math.abs(cErr),
+              stabilityCents: telemetry.stabilityCents || 0,
+              rearticulated: true
+            };
+          }
+          // Still sustaining same note; reset any tentative new-note candidate
+          this._candidateMidi = null;
+          this._candidateStartMs = null;
+          this._candidateCentErrors = [];
+          return null;
+        }
+      }
+
+      // Case 2: Accumulate candidate pitch until sustained for `minNoteMs`
+      if (this._candidateMidi === nearestMidi && this._candidateStartMs !== null) {
+        const centErr = (midiFloat - nearestMidi) * 100;
+        this._candidateCentErrors.push(centErr);
+        if (rms > this._candidateRmsPeak) this._candidateRmsPeak = rms;
+
+        if ((now - this._candidateStartMs) >= this.minNoteMs) {
+          const avgCents = this._candidateCentErrors.length
+            ? +(this._candidateCentErrors.reduce((s, c) => s + c, 0) / this._candidateCentErrors.length).toFixed(1)
+            : 0;
+          const avgAbsCents = this._candidateCentErrors.length
+            ? +(this._candidateCentErrors.reduce((s, c) => s + Math.abs(c), 0) / this._candidateCentErrors.length).toFixed(1)
+            : 0;
+
+          const committedMidi = this._candidateMidi;
+          const onsetTimeMs = this._candidateStartMs;
+
+          this._activeMidi = committedMidi;
+          this._activeStartMs = now;
+          this._activeEmitted = true;
+          this._activeRmsPeak = this._candidateRmsPeak || rms;
+          this._activeRmsDip = Infinity;
+          this._activeSawDip = false;
+
+          this._candidateMidi = null;
+          this._candidateStartMs = null;
+          this._candidateCentErrors = [];
+          this._candidateRmsPeak = 0;
+
+          return {
+            midi: committedMidi,
+            pitch: VocalTheory.midiToPitch(committedMidi),
+            timeMs: onsetTimeMs,
+            avgCents,
+            avgAbsCents,
+            stabilityCents: telemetry.stabilityCents || 0,
+            rearticulated: false
+          };
+        }
+      } else {
+        this._candidateMidi = nearestMidi;
+        this._candidateStartMs = now;
+        this._candidateCentErrors = [(midiFloat - nearestMidi) * 100];
+        this._candidateRmsPeak = rms;
+      }
+
+      return null;
+    }
+
+    getPendingProgress(nowMs) {
+      if (this._candidateMidi === null || this._candidateStartMs === null) return 0;
+      const now = typeof nowMs === "number" ? nowMs : Date.now();
+      return Math.max(0, Math.min(1, (now - this._candidateStartMs) / Math.max(40, this.minNoteMs)));
+    }
+  }
+
   return {
     computeFrameRms,
     detectPitchYIN,
-    VocalPitchTracker
+    VocalPitchTracker,
+    VocalNoteSegmenter
   };
 });

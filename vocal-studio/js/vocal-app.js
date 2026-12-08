@@ -49,7 +49,8 @@
       a4Hz: 440,
       rangeLowMidi: 48,   // C3
       rangeHighMidi: 72,  // C5
-      noiseGateRms: 0.012,
+      noiseGateRms: 0.005,
+      micGain: 1.6,
       rawMusicMode: true,
       synthVolume: 0.55
     };
@@ -100,9 +101,13 @@
             <label title="Disables browser echoCancellation, noiseSuppression, and autoGainControl so sustained singing notes are never muted">
               <input type="checkbox" data-vs="rawModeCheck" checked> Raw Vocal Mode
             </label>
+            <span title="Microphone pre-boost for quiet mics in Raw Vocal Mode">Boost <strong data-vs="micGainLabel">1.6x</strong>:</span>
+            <input type="range" min="10" max="40" value="16" data-vs="micGainSlider" style="width:68px;" aria-label="Microphone Gain Boost">
+            <span title="Noise gate threshold — lower if soft singing drops out">Gate:</span>
+            <input type="range" min="2" max="35" value="5" data-vs="noiseGateSlider" style="width:62px;" aria-label="Noise Gate Sensitivity">
             <div class="vs-level-track" title="Live Microphone Input Level (red line = Noise Gate)">
               <div class="vs-level-fill" data-vs="levelFill"></div>
-              <div class="vs-level-gate-mark" data-vs="levelGateMark" style="left:12%;"></div>
+              <div class="vs-level-gate-mark" data-vs="levelGateMark" style="left:5%;"></div>
             </div>
           </div>
           <div class="vs-io-group">
@@ -252,6 +257,7 @@
               </label>
               <button type="button" class="vs-btn vs-btn-primary" data-vs="warmupStartBtn">▶ Start Exercise</button>
               <button type="button" class="vs-btn" data-vs="warmupStopBtn">■ Stop</button>
+              <button type="button" class="vs-btn" data-vs="warmupHearVoiceBtn" title="Listen back to your recorded singing take">🎧 Hear My Voice</button>
               <button type="button" class="vs-btn" data-vs="warmupShiftUpBtn" title="Shift exercise up 1 semitone">Key +1</button>
               <button type="button" class="vs-btn" data-vs="warmupShiftDownBtn" title="Shift exercise down 1 semitone">Key -1</button>
             </div>
@@ -289,6 +295,7 @@
               </label>
               <button type="button" class="vs-btn vs-btn-primary" data-vs="songStartBtn">▶ Sing Along</button>
               <button type="button" class="vs-btn" data-vs="songStopBtn">■ Stop &amp; Grade</button>
+              <button type="button" class="vs-btn" data-vs="songHearVoiceBtn" title="Play back your last recorded vocal take">🎧 Hear My Voice</button>
             </div>
             <div style="font-size:0.82rem; color:var(--vs-muted);" data-vs="songMetaText">Pick a song and click Sing Along — blocks scroll toward the playhead!</div>
             <div class="vs-report-box" data-vs="songReportBox" style="display:none;"></div>
@@ -348,11 +355,13 @@
           <span style="font-size:1.35rem; font-weight:900; color:#f8fafc;">${report.overallScore}%</span>
         </div>
       </div>
-      <div class="vs-telemetry-grid" style="grid-template-columns:repeat(4, minmax(0,1fr)); margin-bottom:0.55rem;">
+      <div class="vs-telemetry-grid" style="grid-template-columns:repeat(3, minmax(0,1fr)); margin-bottom:0.55rem;">
         <div class="vs-stat-tile"><span class="vs-stat-lbl">Mean Error</span><span class="vs-stat-val">±${report.meanAbsCents}¢</span></div>
         <div class="vs-stat-tile"><span class="vs-stat-lbl">In-Bounds</span><span class="vs-stat-val">${report.inBoundsPct}%</span></div>
         <div class="vs-stat-tile"><span class="vs-stat-lbl">Bull's-Eye</span><span class="vs-stat-val">${report.perfectPct}%</span></div>
         <div class="vs-stat-tile"><span class="vs-stat-lbl">Stability</span><span class="vs-stat-val">±${report.avgStabilityCents}¢</span></div>
+        <div class="vs-stat-tile"><span class="vs-stat-lbl">Breath Support</span><span class="vs-stat-val">${report.breathSupportScore !== null && report.breathSupportScore !== undefined ? report.breathSupportScore + "%" : "--"}</span></div>
+        <div class="vs-stat-tile"><span class="vs-stat-lbl">Clean Attack</span><span class="vs-stat-val">${report.attackScore !== null && report.attackScore !== undefined ? report.attackScore + "%" : "--"}</span></div>
       </div>
       <div style="font-size:0.78rem; font-weight:700; color:#7dd3fc;">🎯 Coaching Tips to Sound Even Better:</div>
       <ul class="vs-tips-list">${tipsHtml}</ul>
@@ -378,6 +387,7 @@
     const audio = new M.VocalAudio.VocalAudioEngine({ audioContext: options.audioContext });
     audio.noiseGateRms = settings.noiseGateRms;
     audio.rawMusicMode = settings.rawMusicMode;
+    audio.setMicGain(settings.micGain || 1.6);
     audio.setSynthVolume(settings.synthVolume);
 
     const tracker = new M.PitchEngine.VocalPitchTracker({
@@ -679,6 +689,7 @@
 
     function finishWarmupSession() {
       state.warmupActive = false;
+      audio.stopVoiceRecording();
       const report = M.VocalBounds.summarizeVocalSession(state.warmupSamples, getBounds());
       const box = q("warmupReportBox");
       if (box) {
@@ -690,6 +701,7 @@
 
     function finishSongSession() {
       state.songPlaying = false;
+      audio.stopVoiceRecording();
       audio.stopAllSynthVoices();
       const report = M.VocalBounds.summarizeVocalSession(state.songSamples, getBounds());
       const box = q("songReportBox");
@@ -821,6 +833,8 @@
             absCents: evalRes.absCents,
             inBounds: evalRes.inBounds,
             isPerfect: evalRes.isPerfect,
+            rms: telemetry.rms,
+            isOnset: telemetry.voicedDurationMs < 140,
             stabilityCents: telemetry.stabilityCents,
             vibratoRateHz: telemetry.vibratoRateHz,
             vibratoDepthCents: telemetry.vibratoDepthCents
@@ -844,6 +858,8 @@
             absCents: evalRes.absCents,
             inBounds: evalRes.inBounds,
             isPerfect: evalRes.isPerfect,
+            rms: telemetry.rms,
+            isOnset: telemetry.voicedDurationMs < 140,
             stabilityCents: telemetry.stabilityCents,
             vibratoRateHz: telemetry.vibratoRateHz,
             vibratoDepthCents: telemetry.vibratoDepthCents
@@ -870,6 +886,8 @@
           absCents: evalRes.absCents,
           inBounds: evalRes.inBounds,
           isPerfect: evalRes.isPerfect,
+          rms: telemetry.rms,
+          isOnset: telemetry.voicedDurationMs < 140,
           stabilityCents: telemetry.stabilityCents,
           vibratoRateHz: telemetry.vibratoRateHz,
           vibratoDepthCents: telemetry.vibratoDepthCents
@@ -979,6 +997,24 @@
       if (audio.isMicActive) {
         await audio.startMicrophone({ deviceId: audio.selectedInputId, rawMusicMode: settings.rawMusicMode }).catch(() => {});
       }
+    });
+
+    q("micGainSlider")?.addEventListener("input", (e) => {
+      const gain = Number(e.target.value) / 10;
+      settings.micGain = gain;
+      audio.setMicGain(gain);
+      const lbl = q("micGainLabel");
+      if (lbl) lbl.textContent = `${gain.toFixed(1)}x`;
+      saveSettings(settings);
+    });
+
+    q("noiseGateSlider")?.addEventListener("input", (e) => {
+      const gate = Number(e.target.value) / 1000;
+      settings.noiseGateRms = gate;
+      audio.noiseGateRms = gate;
+      tracker.setOptions({ rmsGate: gate });
+      saveSettings(settings);
+      updateRangeSummaryUI();
     });
 
     q("audioOutputSelect")?.addEventListener("change", async (e) => {
@@ -1095,7 +1131,10 @@
     q("warmupPacingSelect")?.addEventListener("change", (e) => {
       state.warmupPacing = e.target.value;
     });
-    q("warmupStartBtn")?.addEventListener("click", () => {
+    q("warmupStartBtn")?.addEventListener("click", async () => {
+      if (!audio.isMicActive) {
+        await toggleMic();
+      }
       rebuildActiveWarmup(true);
       state.warmupActive = true;
       state.warmupStartMs = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
@@ -1103,13 +1142,25 @@
       state.warmupLastPlayedIdx = -1;
       state.warmupSamples = [];
       holdLock.reset();
+      if (audio.isMicActive) audio.startVoiceRecording();
       const box = q("warmupReportBox");
       if (box) box.style.display = "none";
     });
     q("warmupStopBtn")?.addEventListener("click", () => {
       if (state.warmupSamples.length) finishWarmupSession();
-      else state.warmupActive = false;
+      else {
+        state.warmupActive = false;
+        audio.stopVoiceRecording();
+      }
       audio.stopAllSynthVoices();
+    });
+    q("warmupHearVoiceBtn")?.addEventListener("click", () => {
+      if (!audio.hasVoiceRecording()) {
+        showAlert("Record a warmup take with your microphone first to hear your voice back.");
+        return;
+      }
+      showAlert("");
+      audio.playLastVoiceRecording();
     });
     q("warmupShiftUpBtn")?.addEventListener("click", () => {
       state.warmupShiftOffset = Math.min(12, state.warmupShiftOffset + 1);
@@ -1134,19 +1185,34 @@
       state.songTransposeMode = e.target.value;
       rebuildParsedSong();
     });
-    q("songStartBtn")?.addEventListener("click", () => {
+    q("songStartBtn")?.addEventListener("click", async () => {
+      if (!audio.isMicActive) {
+        await toggleMic();
+      }
       rebuildParsedSong();
       state.songPlaying = true;
       state.songStartMs = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
       state.songCurrentBeat = 0;
       state.songLastGuideIdx = -1;
       state.songSamples = [];
+      if (audio.isMicActive) audio.startVoiceRecording();
       const box = q("songReportBox");
       if (box) box.style.display = "none";
     });
     q("songStopBtn")?.addEventListener("click", () => {
       if (state.songPlaying || state.songSamples.length) finishSongSession();
-      else state.songPlaying = false;
+      else {
+        state.songPlaying = false;
+        audio.stopVoiceRecording();
+      }
+    });
+    q("songHearVoiceBtn")?.addEventListener("click", () => {
+      if (!audio.hasVoiceRecording()) {
+        showAlert("Sing a song take with your microphone first to hear your recorded voice back.");
+        return;
+      }
+      showAlert("");
+      audio.playLastVoiceRecording();
     });
 
     // Mode 5: Range & Mic Wizard controls
@@ -1191,6 +1257,9 @@
 
     // Sync initial control values from saved settings
     if (q("rawModeCheck")) q("rawModeCheck").checked = settings.rawMusicMode;
+    if (q("micGainSlider")) q("micGainSlider").value = String(Math.round((settings.micGain || 1.6) * 10));
+    if (q("micGainLabel")) q("micGainLabel").textContent = `${(settings.micGain || 1.6).toFixed(1)}x`;
+    if (q("noiseGateSlider")) q("noiseGateSlider").value = String(Math.max(2, Math.min(35, Math.round((settings.noiseGateRms || 0.005) * 1000))));
     if (q("synthVolSlider")) q("synthVolSlider").value = String(Math.round(settings.synthVolume * 100));
     if (q("a4Input")) q("a4Input").value = String(settings.a4Hz);
     if (q("customPassSlider")) q("customPassSlider").value = String(settings.customBounds.inBoundsCents);
