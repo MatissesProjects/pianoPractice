@@ -674,6 +674,16 @@
   - [x] **Automated Test Suite & Plan Doc (`TUNE_TEST_PLAN.md`, `tests/test_education.js` Test 26, `tests/test_score_engine.js` Test 48)**:
     - [x] Added Test 26 (melody extraction across all 80 songs, transposition/strict-key/octave/imperfect/rhythm/chorus ranking & global Recall coverage) and Test 48 (DOM ID integrity, CSS hygiene, syntax checks, and headless VM simulation of Free Tune Matcher + Recall Test) — all **74/74 automated tests passing**.
 
+- [x] **Milestone 51: Vocal Pitch & Intonation Studio (`vocal-studio/PLAN.md`) & Piano Practice Lab Tab Integration**
+  - [x] **Standalone Pull-Out-Ready Vocal DSP & Intonation Core (`vocal-studio/js/vocal-theory.js`, `pitch-engine.js`, `vocal-bounds.js`)**:
+    - [x] Built YIN (CMNDF) + parabolic interpolation pitch tracker (`< 2¢` precision across Bass `E2` to Soprano `C6`), harmonic octave-trap immunity, octave-jump hysteresis, and vibrato-aware pitch center + vibrato rate/depth & stability telemetry.
+    - [x] Built Novice (`±50¢`) → Beginner (`±35¢`) → Intermediate (`±20¢`) → Advanced (`±12¢`) → Pro (`±6¢`) + Custom bounds engine, Hold-Lock state machine, Qualified Tier estimator, and personalized vocal coaching reports (flat/sharp bias, breath stability, vibrato guidance).
+  - [x] **Exercises, `songs.js` Adapter, Raw Mic Audio I/O & High-DPI Visualizers (`vocal-studio/js/vocal-exercises.js`, `vocal-audio.js`, `vocal-visualizer.js`, `vocal-app.js`, `styles.css`, `index.html`)**:
+    - [x] Implemented all 5 vocal training modes (Precision Tuner + Reference Keyboard, Target & Hold Drills, Warmups/Scales/Intervals in Wait-for-Voice & Guided Flow, Song Sing-Along with auto-transposed `songs.js` piano-roll lane, and Voice Range & Room Noise Calibration Wizard).
+    - [x] Implemented raw music-mode mic capture (`echoCancellation`/`noiseSuppression`/`autoGainControl` OFF by default), 65 Hz HPF + 1400 Hz LPF vocal pre-conditioning, `setSinkId` output routing (VoiceMeeter VAIO ready) with honest HW channel capability reporting, and clean `window.VocalStudio.mount()`/`unmount()` API.
+  - [x] **Piano Practice Lab Tab Integration & Automated Verification (`index.html`, `js/edu-modes.js`, `vocal-studio/tests/run_all.js`, `tests/test_score_engine.js` Test 49)**:
+    - [x] Mounted `🎤 Vocal Studio` (`#panelVocalStudio`) inside Piano Practice Lab passing the full 80-song `songDatabase` with automatic mic stop on tab switch while keeping zero upward `../` dependencies inside `vocal-studio/` — **8/8 Vocal Studio tests + 75/75 Piano Practice Lab tests passing**.
+
 
 
 

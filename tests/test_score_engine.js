@@ -4177,6 +4177,38 @@ const {
   console.log("✔ Test 48: 🔍 Milestone 50 Tune Match & Recall Test Tab, UI, Wiring & VM Simulation passed");
 }
 
+// ==========================================
+// TEST 49: 🎤 Milestone 51 Vocal Pitch & Intonation Studio Integration & Portability
+// ==========================================
+{
+  const { html, css, scripts } = loadProjectSources();
+  const eduSrc = scripts["js/edu-modes.js"];
+
+  assert.ok(html.includes('href="vocal-studio/styles.css"'), "index.html must link vocal-studio/styles.css");
+  assert.ok(html.includes('data-mode="vocal-studio"'), "index.html must include Vocal Studio navigation tab");
+  assert.ok(html.includes('id="panelVocalStudio"') && html.includes('id="vocalStudioMountHost"'), "index.html must include #panelVocalStudio and mount host");
+  assert.ok(html.includes('src="vocal-studio/js/vocal-app.js"'), "index.html must load vocal-studio/js/vocal-app.js");
+  assert.ok(css.includes(".vocal-studio-root"), "Loaded CSS must include scoped .vocal-studio-root theme");
+  assert.ok(eduSrc.includes('"vocal-studio": document.getElementById("panelVocalStudio")'), "edu-modes.js must register #panelVocalStudio");
+  assert.ok(eduSrc.includes("window.VocalStudio.mount("), "edu-modes.js must mount VocalStudio with songDatabase");
+  assert.ok(eduSrc.includes("window._pianoVocalStudioInstance.stopMic()"), "edu-modes.js must stop active mic when leaving Vocal Studio tab");
+
+  // Verify vocal-studio/ parses Piano Practice Lab's real 80-song catalog cleanly
+  const VocalExercises = require("../vocal-studio/js/vocal-exercises.js");
+  const songDb = require("../songs.js");
+  const merged = VocalExercises.mergeVocalSongCatalog(songDb);
+  assert.ok(merged.length >= songDb.length, "Merged vocal catalog must include all 80 Piano Practice Lab songs");
+  songDb.slice(0, 15).forEach(s => {
+    const parsed = VocalExercises.parseVocalSong(s, { rangeLowMidi: 48, rangeHighMidi: 72 });
+    assert.ok(parsed.notes.length >= 4, `Vocal Studio must parse real song "${s.id}" cleanly`);
+  });
+
+  assertValidProjectScripts("Test 49");
+  assertDomIdIntegrity();
+
+  console.log("✔ Test 49: 🎤 Milestone 51 Vocal Pitch & Intonation Studio Integration & Portability passed");
+}
+
 console.log("=== ALL SCORE ENGINE & BASS CLEF ALIGNMENT TESTS PASSED! ===");
 
 
