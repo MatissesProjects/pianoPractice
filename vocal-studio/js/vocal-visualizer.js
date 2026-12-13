@@ -173,9 +173,10 @@
         ctx.fill();
         ctx.stroke();
 
-        // Label with lyric or pitch
-        const label = b.lyric ? `${b.lyric} (${b.pitch})` : b.pitch;
-        ctx.fillStyle = isActive ? "#ecfdf5" : "#e2e8f0";
+        // Label with lyric or pitch (+ climax star on melodic high points)
+        const climaxStar = b.isClimax ? "★ " : "";
+        const label = b.lyric ? `${climaxStar}${b.lyric} (${b.pitch})` : `${climaxStar}${b.pitch}`;
+        ctx.fillStyle = isActive ? "#ecfdf5" : (b.isClimax ? "#fde68a" : "#e2e8f0");
         ctx.font = "700 10.5px sans-serif";
         ctx.textAlign = "left";
         ctx.textBaseline = "middle";
@@ -218,8 +219,7 @@
         ctx.stroke();
       }
 
-      // Raw live pitch curve segmented by accuracy color
-      ctx.lineWidth = 3;
+      // Raw live pitch curve segmented by accuracy color & loudness-reactive dynamic thickness
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
       for (let i = 1; i < trace.length; i++) {
@@ -230,6 +230,8 @@
         const x1 = playheadX - (nowMs - a.timeMs) * pxPerMs;
         const x2 = playheadX - (nowMs - b.timeMs) * pxPerMs;
         if (x2 < leftPad) continue;
+        const rmsBoost = typeof b.rms === "number" ? Math.min(3.5, b.rms * 16) : 0;
+        ctx.lineWidth = 2.4 + rmsBoost;
         ctx.strokeStyle = zoneColor(b.zone);
         ctx.beginPath();
         ctx.moveTo(Math.max(leftPad, x1), midiToY(a.rawMidi));
@@ -242,14 +244,37 @@
       if (last && last.voiced && last.rawMidi !== null && (nowMs - last.timeMs) < 160) {
         const yDot = midiToY(last.rawMidi);
         const col = zoneColor(last.zone);
+        const dotR = 5.2 + (typeof last.rms === "number" ? Math.min(3, last.rms * 14) : 0);
         ctx.fillStyle = col;
         ctx.beginPath();
-        ctx.arc(playheadX, yDot, 5.5, 0, Math.PI * 2);
+        ctx.arc(playheadX, yDot, dotR, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = "#ffffff";
         ctx.lineWidth = 1.6;
         ctx.stroke();
       }
+    }
+
+    // Optional Count-In Overlay Banner
+    if (opts.countInLabel) {
+      ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+      const boxW = 190;
+      const boxH = 54;
+      const bx = (w - boxW) / 2;
+      const by = (h - boxH) / 2;
+      ctx.beginPath();
+      if (typeof ctx.roundRect === "function") ctx.roundRect(bx, by, boxW, boxH, 12);
+      else ctx.rect(bx, by, boxW, boxH);
+      ctx.fill();
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "900 22px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(opts.countInLabel), w / 2, h / 2);
     }
   }
 
@@ -385,10 +410,227 @@
     ctx.fillText(locked ? "LOCK!" : `${Math.round(clamped * 100)}%`, cx, cy);
   }
 
+  /**
+   * Renders a 6-Axis Vocal Expression & Emotion Radar Chart.
+   */
+  function renderExpressionRadar(canvas, pillars = {}) {
+    const surface = syncCanvasDpr(canvas, 290, 230);
+    if (!surface) return;
+    const { ctx, w, h } = surface;
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = "#0b1222";
+    ctx.fillRect(0, 0, w, h);
+
+    const axes = [
+      { key: "emotion", label: "Emotion", color: "#f472b6" },
+      { key: "pitch", label: "Pitch", color: "#34d399" },
+      { key: "dynamics", label: "Dynamics", color: "#38bdf8" },
+      { key: "tone", label: "Tone", color: "#fbbf24" },
+      { key: "nuance", label: "Nuance", color: "#c084fc" },
+      { key: "timing", label: "Timing", color: "#60a5fa" }
+    ];
+
+    const cx = w / 2;
+    const cy = h / 2 + 4;
+    const maxR = Math.min(w * 0.34, h * 0.36);
+
+    // Concentric hexagon guide rings (25%, 50%, 75%, 100%)
+    [0.25, 0.5, 0.75, 1.0].forEach(frac => {
+      ctx.strokeStyle = frac === 1 ? "rgba(100, 116, 139, 0.55)" : "rgba(51, 65, 85, 0.45)";
+      ctx.lineWidth = frac === 1 ? 1.2 : 0.9;
+      ctx.beginPath();
+      for (let i = 0; i < axes.length; i++) {
+        const ang = -Math.PI / 2 + (i * Math.PI * 2) / axes.length;
+        const x = cx + Math.cos(ang) * maxR * frac;
+        const y = cy + Math.sin(ang) * maxR * frac;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    });
+
+    // Spokes & Labels
+    axes.forEach((ax, i) => {
+      const ang = -Math.PI / 2 + (i * Math.PI * 2) / axes.length;
+      const xEnd = cx + Math.cos(ang) * maxR;
+      const yEnd = cy + Math.sin(ang) * maxR;
+      ctx.strokeStyle = "rgba(71, 85, 105, 0.45)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(xEnd, yEnd);
+      ctx.stroke();
+
+      const val = Math.max(0, Math.min(100, Math.round(Number(pillars[ax.key]) || 0)));
+      const lx = cx + Math.cos(ang) * (maxR + 22);
+      const ly = cy + Math.sin(ang) * (maxR + 17);
+      ctx.fillStyle = ax.color;
+      ctx.font = "700 10.5px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`${ax.label} ${val}`, lx, ly);
+    });
+
+    // Data polygon
+    const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, maxR);
+    grad.addColorStop(0, "rgba(244, 114, 182, 0.42)");
+    grad.addColorStop(0.6, "rgba(56, 189, 248, 0.34)");
+    grad.addColorStop(1, "rgba(52, 211, 153, 0.44)");
+
+    ctx.fillStyle = grad;
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    axes.forEach((ax, i) => {
+      const val = Math.max(0, Math.min(100, Number(pillars[ax.key]) || 0)) / 100;
+      const ang = -Math.PI / 2 + (i * Math.PI * 2) / axes.length;
+      const x = cx + Math.cos(ang) * maxR * val;
+      const y = cy + Math.sin(ang) * maxR * val;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Vertex glow dots
+    axes.forEach((ax, i) => {
+      const val = Math.max(0, Math.min(100, Number(pillars[ax.key]) || 0)) / 100;
+      const ang = -Math.PI / 2 + (i * Math.PI * 2) / axes.length;
+      const x = cx + Math.cos(ang) * maxR * val;
+      const y = cy + Math.sin(ang) * maxR * val;
+      ctx.fillStyle = ax.color;
+      ctx.beginPath();
+      ctx.arc(x, y, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    });
+  }
+
+  /**
+   * Renders the Song Emotional & Dynamic Energy Arc Timeline across the performance.
+   */
+  function renderEmotionalArc(canvas, timeline = [], bestMoment = null) {
+    const surface = syncCanvasDpr(canvas, 420, 230);
+    if (!surface) return;
+    const { ctx, w, h } = surface;
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = "#0b1222";
+    ctx.fillRect(0, 0, w, h);
+
+    const padL = 34;
+    const padR = 16;
+    const padT = 28;
+    const padB = 26;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+
+    // Header legend
+    ctx.font = "700 10.5px sans-serif";
+    ctx.textBaseline = "top";
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#f472b6";
+    ctx.fillText("● Emotional Intensity", padL, 8);
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillText("● Dynamic Energy", padL + 132, 8);
+    ctx.fillStyle = "#34d399";
+    ctx.fillText("● Pitch Lock", padL + 248, 8);
+
+    // Horizontal grid lines
+    [0, 0.5, 1].forEach(frac => {
+      const y = padT + (1 - frac) * plotH;
+      ctx.strokeStyle = "rgba(51, 65, 85, 0.45)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padL, y);
+      ctx.lineTo(w - padR, y);
+      ctx.stroke();
+      ctx.fillStyle = "#64748b";
+      ctx.font = "600 9.5px sans-serif";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`${Math.round(frac * 100)}`, padL - 6, y);
+    });
+
+    if (!Array.isArray(timeline) || timeline.length < 2) {
+      ctx.fillStyle = "#64748b";
+      ctx.font = "600 12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("Sing a song take to see your Emotional & Dynamic Arc!", w / 2, h / 2);
+      return;
+    }
+
+    const minBeat = timeline[0].beat;
+    const maxBeat = Math.max(minBeat + 1, timeline[timeline.length - 1].beat);
+    const beatToX = (b) => padL + ((b - minBeat) / (maxBeat - minBeat)) * plotW;
+    const valToY = (v) => padT + (1 - Math.max(0, Math.min(1, v))) * plotH;
+
+    // Highlight Best Emotional Moment span
+    if (bestMoment && typeof bestMoment.startBeat === "number" && typeof bestMoment.endBeat === "number") {
+      const bx1 = Math.max(padL, beatToX(bestMoment.startBeat));
+      const bx2 = Math.min(w - padR, beatToX(bestMoment.endBeat));
+      if (bx2 > bx1 + 2) {
+        ctx.fillStyle = "rgba(244, 114, 182, 0.14)";
+        ctx.fillRect(bx1, padT, bx2 - bx1, plotH);
+        ctx.fillStyle = "#fbcfe8";
+        ctx.font = "700 9.5px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+        ctx.fillText("★ Best Moment", (bx1 + bx2) / 2, h - 6);
+      }
+    }
+
+    // Dynamic Energy Filled Area
+    ctx.fillStyle = "rgba(56, 189, 248, 0.16)";
+    ctx.beginPath();
+    ctx.moveTo(beatToX(timeline[0].beat), padT + plotH);
+    timeline.forEach(pt => {
+      ctx.lineTo(beatToX(pt.beat), valToY(pt.energy));
+    });
+    ctx.lineTo(beatToX(timeline[timeline.length - 1].beat), padT + plotH);
+    ctx.closePath();
+    ctx.fill();
+
+    const drawCurve = (prop, color, width) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      timeline.forEach((pt, idx) => {
+        const x = beatToX(pt.beat);
+        const y = valToY(pt[prop]);
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    };
+
+    drawCurve("pitchAcc", "rgba(52, 211, 153, 0.85)", 1.8);
+    drawCurve("energy", "#38bdf8", 2.0);
+    drawCurve("emotion", "#f472b6", 2.6);
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "600 9.5px sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "bottom";
+    ctx.fillText("Start", padL, h - 6);
+    ctx.textAlign = "right";
+    ctx.fillText("Finish", w - padR, h - 6);
+  }
+
   return {
     renderPitchRibbon,
     renderCentsGauge,
     renderHoldRing,
+    renderExpressionRadar,
+    renderEmotionalArc,
     zoneColor
   };
 });

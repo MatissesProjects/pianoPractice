@@ -160,27 +160,125 @@
     return t.replace(/_/g, " ");
   }
 
+  function parseTrackEvents(trackStr) {
+    if (typeof trackStr !== "string" || !trackStr.trim()) return [];
+    const measures = trackStr.split("|");
+    const events = [];
+    let onsetBeat = 0;
+    for (let mIdx = 0; mIdx < measures.length; mIdx++) {
+      const tokens = measures[mIdx].trim().split(/\s+/).filter(Boolean);
+      for (let tIdx = 0; tIdx < tokens.length; tIdx++) {
+        const parsed = parseScoreToken(tokens[tIdx]);
+        const beats = (typeof parsed.beats === "number" && isFinite(parsed.beats) && parsed.beats > 0)
+          ? parsed.beats
+          : 1.0;
+        if (!parsed.pitch || parsed.pitch === "-") {
+          onsetBeat += beats;
+          continue;
+        }
+        const midis = parsed.pitch.split("+")
+          .filter(Boolean)
+          .map(p => VocalTheory.pitchToMidi(p))
+          .filter(m => m !== null && isFinite(m));
+        if (midis.length) {
+          events.push({
+            measure: mIdx + 1,
+            onsetBeat: +onsetBeat.toFixed(4),
+            beats: +beats.toFixed(4),
+            endBeat: +(onsetBeat + beats).toFixed(4),
+            origMidis: midis
+          });
+        }
+        onsetBeat += beats;
+      }
+    }
+    return events;
+  }
+
+  function parseBeatsPerMeasure(timeSig) {
+    if (typeof timeSig !== "string") return 4;
+    const parts = timeSig.split("/");
+    const num = parseInt(parts[0], 10);
+    const den = parseInt(parts[1], 10) || 4;
+    if (!num || !isFinite(num)) return 4;
+    return den === 8 ? Math.max(2, num / 2) : num;
+  }
+
+  function evaluateRangeFit(minMidi, maxMidi, rangeLowMidi, rangeHighMidi) {
+    const lo = Math.min(rangeLowMidi, rangeHighMidi);
+    const hi = Math.max(rangeLowMidi, rangeHighMidi);
+    const outLowSt = Math.max(0, lo - minMidi);
+    const outHighSt = Math.max(0, maxMidi - hi);
+    const maxOut = Math.max(outLowSt, outHighSt);
+    let status = "comfortable";
+    let label = "Fits your range comfortably";
+    if (maxOut > 3) {
+      status = "out_of_range";
+      label = outHighSt >= outLowSt
+        ? `${outHighSt} st above your high note — shift down`
+        : `${outLowSt} st below your low note — shift up`;
+    } else if (maxOut > 0) {
+      status = "stretch";
+      label = outHighSt >= outLowSt
+        ? `Light stretch (+${outHighSt} st at top)`
+        : `Light stretch (-${outLowSt} st at bottom)`;
+    }
+    return { status, outLowSt, outHighSt, label };
+  }
+
+  function joinLyricTokens(tokens) {
+    const clean = tokens.filter(Boolean);
+    if (!clean.length) return "";
+    let out = "";
+    for (let i = 0; i < clean.length; i++) {
+      const tok = clean[i];
+      if (!out) {
+        out = tok;
+      } else if (out.endsWith("-")) {
+        out = out.slice(0, -1) + tok;
+      } else {
+        out += " " + tok;
+      }
+    }
+    return out.replace(/\s+/g, " ").trim();
+  }
+
   /**
    * Parses any song in `pianoPractice/songs.js` format (or built-in vocal song) into
-   * a vocal timeline ready for the piano-roll sing-along lane and automatic range transposition.
+   * a full multi-track vocal timeline (melody, shifted bass/dyad accompaniment, 2-bar lyric phrases,
+   * melodic climax flags, and vocal range-fit diagnostics).
    *
    * @param {Object} song
    * @param {Object} [options={}]
    * @param {number} [options.rangeLowMidi=48]
    * @param {number} [options.rangeHighMidi=72]
-   * @param {number|null} [options.transposeSemitones=null] - Explicit shift, or null for auto-fit
+   * @param {number|null} [options.transposeSemitones=null] - Explicit shift (-24..+24), or null for auto-fit
+   * @param {number} [options.detuneCents=0] - Fine pitch shift in cents (-50..+50)
    * @returns {Object}
    */
   function parseVocalSong(song, options = {}) {
     if (!song || typeof song !== "object") {
-      return { id: "", title: "", tempo: 96, totalBeats: 0, transposeShift: 0, notes: [] };
+      return {
+        id: "", title: "", tempo: 96, timeSig: "4/4", beatsPerMeasure: 4, totalMeasures: 0,
+        totalBeats: 0, transposeShift: 0, autoTransposeShift: 0, detuneCents: 0,
+        minMidi: 60, maxMidi: 72, originalMinMidi: 60, originalMaxMidi: 72,
+        rangeFit: { status: "comfortable", outLowSt: 0, outHighSt: 0, label: "" },
+        notes: [], accompaniment: [], phrases: []
+      };
     }
 
     const trackStr = (typeof song.rh === "string" && song.rh.trim())
       ? song.rh
       : ((typeof song.lh === "string" && song.lh.trim()) ? song.lh : "");
     if (!trackStr) {
-      return { id: song.id || "", title: song.title || "", tempo: song.tempo || 96, totalBeats: 0, transposeShift: 0, notes: [] };
+      return {
+        id: song.id || "", title: song.title || "", tempo: song.tempo || 96, timeSig: song.timeSig || "4/4",
+        beatsPerMeasure: parseBeatsPerMeasure(song.timeSig), totalMeasures: 0,
+        totalBeats: 0, transposeShift: 0, autoTransposeShift: 0, detuneCents: 0,
+        minMidi: 60, maxMidi: 72, originalMinMidi: 60, originalMaxMidi: 72,
+        rangeFit: { status: "comfortable", outLowSt: 0, outHighSt: 0, label: "" },
+        notes: [], accompaniment: [], phrases: []
+      };
     }
 
     const measures = trackStr.split("|");
@@ -243,10 +341,18 @@
 
     const rangeLow = typeof options.rangeLowMidi === "number" ? options.rangeLowMidi : 48;
     const rangeHigh = typeof options.rangeHighMidi === "number" ? options.rangeHighMidi : 72;
-    const autoShift = VocalTheory.computeAutoTransposeSemitones(rawNotes.map(n => n.origMidi), rangeLow, rangeHigh);
+    const origMidis = rawNotes.map(n => n.origMidi);
+    const autoShift = VocalTheory.computeAutoTransposeSemitones(origMidis, rangeLow, rangeHigh);
     const shift = (typeof options.transposeSemitones === "number" && isFinite(options.transposeSemitones))
-      ? Math.round(options.transposeSemitones)
+      ? Math.max(-24, Math.min(24, Math.round(options.transposeSemitones)))
       : autoShift;
+    const detuneCents = (typeof options.detuneCents === "number" && isFinite(options.detuneCents))
+      ? Math.max(-50, Math.min(50, Math.round(options.detuneCents)))
+      : 0;
+
+    const origMin = origMidis.length ? Math.min(...origMidis) : 60;
+    const origMax = origMidis.length ? Math.max(...origMidis) : 72;
+    const climaxOrigThreshold = origMin + (origMax - origMin) * 0.78;
 
     const notes = rawNotes.map(n => {
       const midi = n.origMidi + shift;
@@ -254,24 +360,178 @@
         ...n,
         midi,
         pitch: VocalTheory.midiToPitch(midi),
-        endBeat: +(n.onsetBeat + n.beats).toFixed(4)
+        endBeat: +(n.onsetBeat + n.beats).toFixed(4),
+        isClimax: (origMax - origMin >= 4) && n.origMidi >= climaxOrigThreshold
       };
     });
 
+    // Build synchronized backing accompaniment events from `lh` (bass) + `dyads` (inner harmony)
+    const accompanimentMap = new Map();
+    const pushAccomp = (ev, voiceKind) => {
+      const key = `${ev.onsetBeat.toFixed(3)}`;
+      if (!accompanimentMap.has(key)) {
+        accompanimentMap.set(key, {
+          onsetBeat: ev.onsetBeat,
+          beats: ev.beats,
+          endBeat: ev.endBeat,
+          measure: ev.measure,
+          midis: [],
+          bassMidis: [],
+          harmonyMidis: []
+        });
+      }
+      const bucket = accompanimentMap.get(key);
+      bucket.beats = Math.max(bucket.beats, ev.beats);
+      bucket.endBeat = Math.max(bucket.endBeat, ev.endBeat);
+      for (let i = 0; i < ev.origMidis.length; i++) {
+        const shifted = Math.max(24, Math.min(96, ev.origMidis[i] + shift));
+        if (!bucket.midis.includes(shifted)) bucket.midis.push(shifted);
+        if (voiceKind === "bass") {
+          if (!bucket.bassMidis.includes(shifted)) bucket.bassMidis.push(shifted);
+        } else {
+          if (!bucket.harmonyMidis.includes(shifted)) bucket.harmonyMidis.push(shifted);
+        }
+      }
+    };
+
+    const lhEvents = (typeof song.lh === "string" && song.lh.trim() && song.lh !== song.rh)
+      ? parseTrackEvents(song.lh)
+      : [];
+    lhEvents.forEach(ev => pushAccomp(ev, "bass"));
+
+    const dyadEvents = (typeof song.dyads === "string" && song.dyads.trim())
+      ? parseTrackEvents(song.dyads)
+      : [];
+    // Keep inner harmony tones (exclude top soprano voice if melody guide is separate so chords support cleanly)
+    dyadEvents.forEach(ev => {
+      const inner = ev.origMidis.length > 1
+        ? ev.origMidis.slice().sort((a, b) => a - b).slice(0, -1)
+        : ev.origMidis;
+      pushAccomp({ ...ev, origMidis: inner }, "harmony");
+    });
+
+    // Fallback simple root chord pad on bar downbeats if song has neither `lh` nor `dyads` (e.g. built-in starter songs)
+    if (accompanimentMap.size === 0 && notes.length > 0) {
+      const seenMeasures = new Set();
+      notes.forEach(n => {
+        if (!seenMeasures.has(n.measure)) {
+          seenMeasures.add(n.measure);
+          const root = Math.max(36, n.midi - 12);
+          const fifth = root + 7;
+          accompanimentMap.set(`${n.onsetBeat.toFixed(3)}`, {
+            onsetBeat: n.onsetBeat,
+            beats: parseBeatsPerMeasure(song.timeSig),
+            endBeat: +(n.onsetBeat + parseBeatsPerMeasure(song.timeSig)).toFixed(4),
+            measure: n.measure,
+            midis: [root, fifth],
+            bassMidis: [root],
+            harmonyMidis: [fifth]
+          });
+        }
+      });
+    }
+
+    const accompaniment = Array.from(accompanimentMap.values())
+      .sort((a, b) => a.onsetBeat - b.onsetBeat)
+      .map((ev, idx) => ({ ...ev, index: idx }));
+
+    // Group into 2-bar musical phrases for karaoke teleprompter, A-B loop & phrase-by-phrase emotion breakdown
+    const totalMeasures = measures.length;
+    const phrases = [];
+    const phraseSpanBars = totalMeasures < 4 ? 1 : 2;
+    for (let mStart = 1; mStart <= totalMeasures; mStart += phraseSpanBars) {
+      const mEnd = Math.min(totalMeasures, mStart + phraseSpanBars - 1);
+      const phNotes = notes.filter(n => n.measure >= mStart && n.measure <= mEnd);
+      if (!phNotes.length) continue;
+      const lyricLine = joinLyricTokens(phNotes.map(n => n.lyric));
+      phrases.push({
+        index: phrases.length,
+        measureStart: mStart,
+        measureEnd: mEnd,
+        startBeat: phNotes[0].onsetBeat,
+        endBeat: phNotes[phNotes.length - 1].endBeat,
+        lyricLine: lyricLine || `Measures ${mStart}–${mEnd}`,
+        noteIndices: phNotes.map(n => n.index)
+      });
+    }
+
     const midis = notes.map(n => n.midi);
+    const minMidi = midis.length ? Math.min(...midis) : 60;
+    const maxMidi = midis.length ? Math.max(...midis) : 72;
+    const rangeFit = evaluateRangeFit(minMidi, maxMidi, rangeLow, rangeHigh);
+
     return {
       id: song.id || "custom-song",
       title: song.title || "Untitled Melody",
       category: song.category || "Vocal",
       tempo: song.tempo || 96,
       timeSig: song.timeSig || "4/4",
+      beatsPerMeasure: parseBeatsPerMeasure(song.timeSig),
+      totalMeasures,
       tip: song.tip || "",
+      lyricPreview: joinLyricTokens(notes.slice(0, 12).map(n => n.lyric)),
       totalBeats: +onsetBeat.toFixed(4),
       transposeShift: shift,
       autoTransposeShift: autoShift,
-      minMidi: midis.length ? Math.min(...midis) : 60,
-      maxMidi: midis.length ? Math.max(...midis) : 72,
-      notes
+      detuneCents,
+      originalMinMidi: origMin,
+      originalMaxMidi: origMax,
+      minMidi,
+      maxMidi,
+      rangeFit,
+      notes,
+      accompaniment,
+      phrases
+    };
+  }
+
+  /**
+   * Filters the vocal song catalog by text search (title/category/lyrics), category, and optional comfort fit.
+   */
+  function filterVocalSongs(catalog, options = {}) {
+    if (!Array.isArray(catalog)) return [];
+    const query = String(options.query || "").trim().toLowerCase();
+    const category = String(options.category || "all").trim();
+    const rangeLow = typeof options.rangeLowMidi === "number" ? options.rangeLowMidi : 48;
+    const rangeHigh = typeof options.rangeHighMidi === "number" ? options.rangeHighMidi : 72;
+    const comfortOnly = Boolean(options.comfortOnly);
+
+    return catalog.filter(song => {
+      if (!song) return false;
+      if (category && category !== "all" && (song.category || "Vocal") !== category) {
+        return false;
+      }
+      if (query) {
+        const hay = `${song.title || ""} ${song.category || ""} ${song.lyrics || ""} ${song.tip || ""}`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      if (comfortOnly) {
+        const parsed = parseVocalSong(song, { rangeLowMidi: rangeLow, rangeHighMidi: rangeHigh, transposeSemitones: 0 });
+        if (parsed.rangeFit.status === "out_of_range") return false;
+      }
+      return true;
+    });
+  }
+
+  /**
+   * Returns the beat window `{ startBeat, endBeat, measureStart, measureEnd }` for a chosen practice section.
+   */
+  function getSongSectionBounds(parsedSong, startMeasure = 1, endMeasure = null) {
+    if (!parsedSong || !Array.isArray(parsedSong.notes) || !parsedSong.notes.length) {
+      return { startBeat: 0, endBeat: 0, measureStart: 1, measureEnd: 1 };
+    }
+    const maxM = parsedSong.totalMeasures || Math.max(...parsedSong.notes.map(n => n.measure || 1));
+    const mStart = Math.max(1, Math.min(maxM, Math.round(startMeasure || 1)));
+    const mEnd = endMeasure ? Math.max(mStart, Math.min(maxM, Math.round(endMeasure))) : maxM;
+    const inSection = parsedSong.notes.filter(n => n.measure >= mStart && n.measure <= mEnd);
+    if (!inSection.length) {
+      return { startBeat: 0, endBeat: parsedSong.totalBeats || 0, measureStart: 1, measureEnd: maxM };
+    }
+    return {
+      startBeat: inSection[0].onsetBeat,
+      endBeat: inSection[inSection.length - 1].endBeat,
+      measureStart: mStart,
+      measureEnd: mEnd
     };
   }
 
@@ -399,6 +659,9 @@
     BUILTIN_VOCAL_SONGS,
     WARMUP_PRESETS,
     parseVocalSong,
+    filterVocalSongs,
+    getSongSectionBounds,
+    evaluateRangeFit,
     buildWarmupExercise,
     buildIntervalDrill,
     pickTargetDrillNote,

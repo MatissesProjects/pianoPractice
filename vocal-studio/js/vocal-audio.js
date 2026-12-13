@@ -10,7 +10,10 @@
   const pitchEngine = (typeof module === "object" && module.exports)
     ? require("./pitch-engine.js")
     : (root.VocalStudioModules && root.VocalStudioModules.PitchEngine);
-  const api = factory(theory, pitchEngine);
+  const expression = (typeof module === "object" && module.exports)
+    ? require("./vocal-expression.js")
+    : (root.VocalStudioModules && root.VocalStudioModules.VocalExpression);
+  const api = factory(theory, pitchEngine, expression);
   if (typeof module === "object" && module.exports) {
     module.exports = api;
   }
@@ -21,7 +24,7 @@
     root.VocalStudioModules = root.VocalStudioModules || {};
     root.VocalStudioModules.VocalAudio = api;
   }
-})(typeof self !== "undefined" ? self : this, function (VocalTheory, PitchEngine) {
+})(typeof self !== "undefined" ? self : this, function (VocalTheory, PitchEngine, VocalExpression) {
 
   class VocalAudioEngine {
     constructor(options = {}) {
@@ -37,18 +40,24 @@
       this.lpfNode = null;
       this.analyserNode = null;
       this.timeDomainBuffer = null;
+      this.rawAnalyserNode = null;
+      this.rawTimeDomainBuffer = null;
 
-      // Voice recording state ("Hear Yourself")
+      // Voice recording state ("Hear Yourself" + Pitch-Shifted Replay)
       this.mediaRecorder = null;
       this.recordedChunks = [];
+      this.lastRecordingBlob = null;
       this.lastRecordingUrl = null;
       this.playbackAudioEl = null;
+      this.activeBufferSource = null;
+      this.backingReplayTimers = [];
       this.isRecordingVoice = false;
 
       // Synth output bus
       this.synthMasterGain = null;
       this.synthLimiter = null;
       this.synthVolume = 0.55;
+      this.backingVolume = 0.65;
       this.activeSynthVoices = new Set();
 
       // Capture & I/O state
@@ -164,7 +173,14 @@
       this.analyserNode.smoothingTimeConstant = 0;
       this.timeDomainBuffer = new Float32Array(this.analyserNode.fftSize);
 
+      // Full-bandwidth raw analyser for expressive timbre, warmth, singer's formant & breathiness
+      this.rawAnalyserNode = ctx.createAnalyser();
+      this.rawAnalyserNode.fftSize = 2048;
+      this.rawAnalyserNode.smoothingTimeConstant = 0;
+      this.rawTimeDomainBuffer = new Float32Array(this.rawAnalyserNode.fftSize);
+
       this.micSourceNode.connect(this.micGainNode);
+      this.micGainNode.connect(this.rawAnalyserNode);
       this.micGainNode.connect(this.hpfNode);
       this.hpfNode.connect(this.lpfNode);
       this.lpfNode.connect(this.analyserNode);
@@ -191,12 +207,15 @@
         };
         this.mediaRecorder.onstop = () => {
           this.isRecordingVoice = false;
-          if (this.recordedChunks.length && typeof Blob !== "undefined" && typeof URL !== "undefined" && URL.createObjectURL) {
-            if (this.lastRecordingUrl && URL.revokeObjectURL) {
-              try { URL.revokeObjectURL(this.lastRecordingUrl); } catch (e) {}
-            }
+          if (this.recordedChunks.length && typeof Blob !== "undefined") {
             const blob = new Blob(this.recordedChunks, { type: this.mediaRecorder.mimeType || "audio/webm" });
-            this.lastRecordingUrl = URL.createObjectURL(blob);
+            this.lastRecordingBlob = blob;
+            if (typeof URL !== "undefined" && URL.createObjectURL) {
+              if (this.lastRecordingUrl && URL.revokeObjectURL) {
+                try { URL.revokeObjectURL(this.lastRecordingUrl); } catch (e) {}
+              }
+              this.lastRecordingUrl = URL.createObjectURL(blob);
+            }
           }
         };
         this.mediaRecorder.start(250);
@@ -219,17 +238,68 @@
       return Boolean(this.lastRecordingUrl || (this.recordedChunks && this.recordedChunks.length));
     }
 
-    async playLastVoiceRecording() {
-      if (this.isRecordingVoice) this.stopVoiceRecording();
-      if (!this.lastRecordingUrl && this.recordedChunks.length && typeof Blob !== "undefined" && typeof URL !== "undefined") {
-        const blob = new Blob(this.recordedChunks, { type: "audio/webm" });
-        this.lastRecordingUrl = URL.createObjectURL(blob);
+    stopVoicePlayback() {
+      if (this.playbackAudioEl) {
+        try { this.playbackAudioEl.pause(); this.playbackAudioEl.currentTime = 0; } catch (e) {}
       }
+      if (this.activeBufferSource) {
+        try { this.activeBufferSource.stop(); this.activeBufferSource.disconnect(); } catch (e) {}
+        this.activeBufferSource = null;
+      }
+      if (this.backingReplayTimers && this.backingReplayTimers.length) {
+        this.backingReplayTimers.forEach(t => clearTimeout(t));
+        this.backingReplayTimers = [];
+      }
+    }
+
+    async playLastVoiceRecording(options = {}) {
+      if (this.isRecordingVoice) this.stopVoiceRecording();
+      this.stopVoicePlayback();
+      const semitones = typeof options.semitones === "number" && isFinite(options.semitones)
+        ? Math.max(-12, Math.min(12, Math.round(options.semitones)))
+        : 0;
+
+      if (!this.lastRecordingBlob && this.recordedChunks.length && typeof Blob !== "undefined") {
+        this.lastRecordingBlob = new Blob(this.recordedChunks, { type: "audio/webm" });
+      }
+      if (!this.lastRecordingUrl && this.lastRecordingBlob && typeof URL !== "undefined" && URL.createObjectURL) {
+        this.lastRecordingUrl = URL.createObjectURL(this.lastRecordingBlob);
+      }
+
+      // If pitch shift is requested (or Web Audio decoding is available for shifted playback), use OLA Pitch Shifter!
+      if (semitones !== 0 && this.lastRecordingBlob && VocalExpression && typeof VocalExpression.pitchShiftPcmOLA === "function") {
+        try {
+          const ctx = this.ensureAudioContext();
+          const arrayBuf = await this.lastRecordingBlob.arrayBuffer();
+          const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+          const chCount = Math.min(2, decoded.numberOfChannels || 1);
+          const shiftedBuf = ctx.createBuffer(chCount, decoded.length, decoded.sampleRate);
+          for (let c = 0; c < chCount; c++) {
+            const inputData = decoded.getChannelData(c);
+            const shifted = VocalExpression.pitchShiftPcmOLA(inputData, semitones, decoded.sampleRate);
+            shiftedBuf.copyToChannel(shifted, c);
+          }
+          const src = ctx.createBufferSource();
+          src.buffer = shiftedBuf;
+          const outBus = this.synthLimiter || ctx.destination;
+          const replayGain = ctx.createGain();
+          replayGain.gain.value = 0.95;
+          src.connect(replayGain);
+          replayGain.connect(outBus);
+          src.onended = () => {
+            if (this.activeBufferSource === src) this.activeBufferSource = null;
+            try { src.disconnect(); replayGain.disconnect(); } catch (e) {}
+          };
+          this.activeBufferSource = src;
+          src.start(ctx.currentTime + 0.01);
+          return true;
+        } catch (e) {
+          // Fall back to standard playback if codec cannot be decoded in this environment
+        }
+      }
+
       if (!this.lastRecordingUrl || typeof Audio === "undefined") return false;
       try {
-        if (this.playbackAudioEl) {
-          this.playbackAudioEl.pause();
-        }
         this.playbackAudioEl = new Audio(this.lastRecordingUrl);
         if (this.selectedOutputId && typeof this.playbackAudioEl.setSinkId === "function") {
           await this.playbackAudioEl.setSinkId(this.selectedOutputId).catch(() => {});
@@ -241,6 +311,37 @@
       }
     }
 
+    /**
+     * Replays the last vocal take synced alongside the song's backing piano chords.
+     */
+    async playLastVoiceWithBacking(parsedSong, options = {}) {
+      if (!this.hasVoiceRecording()) return false;
+      const semitones = typeof options.semitones === "number" ? options.semitones : 0;
+      const bpm = Math.max(40, options.bpm || (parsedSong && parsedSong.tempo) || 96);
+      const startBeat = typeof options.startBeat === "number" ? options.startBeat : 0;
+      const endBeat = typeof options.endBeat === "number" ? options.endBeat : (parsedSong ? parsedSong.totalBeats : 0);
+      const a4Hz = options.a4Hz || 440;
+      const detuneCents = options.detuneCents || 0;
+
+      const ok = await this.playLastVoiceRecording({ semitones });
+      if (!ok) return false;
+
+      if (parsedSong && Array.isArray(parsedSong.accompaniment)) {
+        const msPerBeat = 60000 / bpm;
+        parsedSong.accompaniment.forEach(ev => {
+          if (ev.onsetBeat < startBeat - 0.01 || ev.onsetBeat > endBeat + 0.05) return;
+          const delayMs = Math.max(0, Math.round((ev.onsetBeat - startBeat) * msPerBeat));
+          const durSec = Math.max(0.25, (ev.beats * 60) / bpm * 0.92);
+          const shiftedMidis = ev.midis.map(m => m + semitones);
+          const tId = setTimeout(() => {
+            this.playAccompanimentChord(shiftedMidis, durSec, { a4Hz, detuneCents });
+          }, delayMs);
+          this.backingReplayTimers.push(tId);
+        });
+      }
+      return true;
+    }
+
     stopMicrophone() {
       this.stopVoiceRecording();
       this.isMicActive = false;
@@ -249,6 +350,7 @@
       try { if (this.hpfNode) this.hpfNode.disconnect(); } catch (e) {}
       try { if (this.lpfNode) this.lpfNode.disconnect(); } catch (e) {}
       try { if (this.analyserNode) this.analyserNode.disconnect(); } catch (e) {}
+      try { if (this.rawAnalyserNode) this.rawAnalyserNode.disconnect(); } catch (e) {}
       if (this.mediaStream) {
         this.mediaStream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} });
       }
@@ -259,6 +361,8 @@
       this.lpfNode = null;
       this.analyserNode = null;
       this.timeDomainBuffer = null;
+      this.rawAnalyserNode = null;
+      this.rawTimeDomainBuffer = null;
     }
 
     /**
@@ -269,6 +373,23 @@
       this.analyserNode.getFloatTimeDomainData(this.timeDomainBuffer);
       return {
         buffer: this.timeDomainBuffer,
+        sampleRate: this.audioCtx ? this.audioCtx.sampleRate : 48000
+      };
+    }
+
+    /**
+     * Reads BOTH the filtered vocal fundamental buffer (for YIN pitch tracking)
+     * and the full-bandwidth raw mic buffer (for expressive timbre, brightness & breathiness).
+     */
+    readExpressionMicBuffers() {
+      if (!this.isMicActive || !this.analyserNode || !this.timeDomainBuffer) return null;
+      this.analyserNode.getFloatTimeDomainData(this.timeDomainBuffer);
+      if (this.rawAnalyserNode && this.rawTimeDomainBuffer) {
+        this.rawAnalyserNode.getFloatTimeDomainData(this.rawTimeDomainBuffer);
+      }
+      return {
+        filteredBuffer: this.timeDomainBuffer,
+        rawBuffer: this.rawTimeDomainBuffer || this.timeDomainBuffer,
         sampleRate: this.audioCtx ? this.audioCtx.sampleRate : 48000
       };
     }
@@ -367,6 +488,10 @@
       }
     }
 
+    setBackingVolume(vol) {
+      this.backingVolume = Math.max(0, Math.min(1, Number(vol) || 0));
+    }
+
     /**
      * Plays a warm, click-free vocal reference pitch (blended fundamental + soft harmonic piano/pad).
      */
@@ -374,7 +499,9 @@
       const ctx = this.ensureAudioContext();
       const isFreq = Boolean(options.isFreq);
       const a4Hz = options.a4Hz || 440;
-      const freq = isFreq ? midiOrFreq : VocalTheory.midiToFreq(midiOrFreq, a4Hz);
+      const detuneCents = typeof options.detuneCents === "number" && isFinite(options.detuneCents) ? options.detuneCents : 0;
+      const baseFreq = isFreq ? midiOrFreq : VocalTheory.midiToFreq(midiOrFreq, a4Hz);
+      const freq = baseFreq ? baseFreq * Math.pow(2, detuneCents / 1200) : 0;
       if (!freq || !isFinite(freq)) return;
 
       const now = ctx.currentTime + 0.004;
@@ -421,6 +548,90 @@
       osc2.stop(now + dur + 0.02);
     }
 
+    /**
+     * Plays a warm polyphonic piano accompaniment chord (bass + inner harmony) scaled by `backingVolume`.
+     */
+    playAccompanimentChord(midiList, durationSec = 1.4, options = {}) {
+      if (!Array.isArray(midiList) || !midiList.length || this.backingVolume <= 0.01) return;
+      const ctx = this.ensureAudioContext();
+      const a4Hz = options.a4Hz || 440;
+      const detuneCents = typeof options.detuneCents === "number" && isFinite(options.detuneCents) ? options.detuneCents : 0;
+      const now = ctx.currentTime + 0.005;
+      const dur = Math.max(0.18, Math.min(4.5, durationSec));
+      const perVoicePeak = Math.min(0.20, (0.24 * this.backingVolume) / Math.sqrt(midiList.length));
+
+      midiList.forEach((midi, idx) => {
+        const baseFreq = VocalTheory.midiToFreq(midi, a4Hz);
+        if (!baseFreq || !isFinite(baseFreq)) return;
+        const freq = baseFreq * Math.pow(2, detuneCents / 1200);
+        const startAt = now + idx * 0.009; // subtle warm pianistic roll
+
+        const voiceGain = ctx.createGain();
+        voiceGain.gain.setValueAtTime(0, startAt);
+        voiceGain.gain.linearRampToValueAtTime(perVoicePeak, startAt + 0.018);
+        voiceGain.gain.exponentialRampToValueAtTime(Math.max(0.001, perVoicePeak * 0.42), startAt + dur * 0.72);
+        voiceGain.gain.linearRampToValueAtTime(0, startAt + dur);
+
+        const filter = ctx.createBiquadFilter();
+        filter.type = "lowpass";
+        filter.frequency.setValueAtTime(Math.min(2200, freq * 3.2), startAt);
+
+        const osc1 = ctx.createOscillator();
+        osc1.type = "sine";
+        osc1.frequency.setValueAtTime(freq, startAt);
+
+        const osc2 = ctx.createOscillator();
+        osc2.type = "triangle";
+        osc2.frequency.setValueAtTime(freq * 2, startAt);
+        const osc2Gain = ctx.createGain();
+        osc2Gain.gain.value = 0.09;
+
+        osc1.connect(filter);
+        osc2.connect(osc2Gain);
+        osc2Gain.connect(filter);
+        filter.connect(voiceGain);
+        voiceGain.connect(this.synthMasterGain);
+
+        const voice = { osc1, osc2, osc2Gain, filter, voiceGain };
+        this.activeSynthVoices.add(voice);
+        osc1.onended = () => {
+          this.activeSynthVoices.delete(voice);
+          try { osc1.disconnect(); osc2.disconnect(); osc2Gain.disconnect(); filter.disconnect(); voiceGain.disconnect(); } catch (e) {}
+        };
+
+        osc1.start(startAt);
+        osc2.start(startAt);
+        osc1.stop(startAt + dur + 0.02);
+        osc2.stop(startAt + dur + 0.02);
+      });
+    }
+
+    /**
+     * Plays a crisp acoustic wood-block click for count-in bars.
+     */
+    playCountInClick(isDownbeat = false) {
+      const ctx = this.ensureAudioContext();
+      const now = ctx.currentTime + 0.004;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(isDownbeat ? 1180 : 860, now);
+      osc.frequency.exponentialRampToValueAtTime(isDownbeat ? 620 : 460, now + 0.045);
+
+      const peak = isDownbeat ? 0.28 : 0.18;
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(peak, now + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+
+      osc.connect(gain);
+      gain.connect(this.synthMasterGain);
+      osc.onended = () => {
+        try { osc.disconnect(); gain.disconnect(); } catch (e) {}
+      };
+      osc.start(now);
+      osc.stop(now + 0.075);
+    }
+
     stopAllSynthVoices() {
       if (!this.audioCtx) return;
       const now = this.audioCtx.currentTime;
@@ -439,6 +650,7 @@
 
     destroy() {
       this.stopMicrophone();
+      this.stopVoicePlayback();
       this.stopAllSynthVoices();
       if (this.playbackAudioEl) {
         try { this.playbackAudioEl.pause(); } catch (e) {}
