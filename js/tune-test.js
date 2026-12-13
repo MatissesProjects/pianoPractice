@@ -497,6 +497,7 @@
 
       <div class="tune-spotlight-actions">
         <button type="button" class="play-btn tune-action-hear-match" data-song-id="${escapeHtml(match.songId)}">🔊 Hear Matched Phrase</button>
+        <button type="button" class="range-shift-btn tune-action-sing-song" data-song-id="${escapeHtml(match.songId)}">🎤 Sing in Vocal Studio</button>
         <button type="button" class="range-shift-btn tune-action-test-song" data-song-id="${escapeHtml(match.songId)}">🧪 Test Me on This Song</button>
         <button type="button" class="range-shift-btn tune-action-open-rep" data-song-id="${escapeHtml(match.songId)}">🎼 Practice in Repertoire</button>
       </div>
@@ -508,6 +509,12 @@
       const fullSeq = global.MusicTheory.extractSongMelodySequence(song);
       const slice = fullSeq.slice(match.matchedStartIndex, Math.min(fullSeq.length, match.matchedEndIndex + 1));
       playSequenceAudition(slice.length ? slice : fullSeq.slice(0, 12), { bpm: song.tempo || 100 });
+    });
+
+    cardEl.querySelector(".tune-action-sing-song")?.addEventListener("click", () => {
+      if (typeof window.openSongInVocalStudio === "function") {
+        window.openSongInVocalStudio(match.songId);
+      }
     });
 
     cardEl.querySelector(".tune-action-test-song")?.addEventListener("click", () => {
@@ -671,6 +678,7 @@
           <div class="tune-catalog-item-actions">
             <button type="button" class="tune-catalog-mini-btn tune-cat-hear" data-cat-song-id="${escapeHtml(song.id)}">🔊 Hear Hook</button>
             <button type="button" class="tune-catalog-mini-btn tune-cat-test" data-cat-song-id="${escapeHtml(song.id)}">🧪 Test Me</button>
+            <button type="button" class="tune-catalog-mini-btn tune-cat-sing" data-cat-song-id="${escapeHtml(song.id)}">🎤 Sing</button>
             <button type="button" class="tune-catalog-mini-btn tune-cat-rep" data-cat-song-id="${escapeHtml(song.id)}">🎼 Sheet</button>
           </div>
         </div>
@@ -689,6 +697,14 @@
     gridEl.querySelectorAll(".tune-cat-test").forEach(btn => {
       btn.addEventListener("click", () => {
         jumpToRecallWithSong(btn.dataset.catSongId);
+      });
+    });
+
+    gridEl.querySelectorAll(".tune-cat-sing").forEach(btn => {
+      btn.addEventListener("click", () => {
+        if (typeof window.openSongInVocalStudio === "function") {
+          window.openSongInVocalStudio(btn.dataset.catSongId);
+        }
       });
     });
 

@@ -132,6 +132,15 @@ function initModeNavigation() {
       }
     });
   });
+
+  window.openSongInVocalStudio = function openSongInVocalStudio(songId) {
+    const vocalTabBtn = document.querySelector('.mode-nav-btn[data-mode="vocal-studio"]');
+    if (vocalTabBtn) vocalTabBtn.click();
+    const inst = window._pianoVocalStudioInstance;
+    if (inst && typeof inst.selectSong === "function" && songId) {
+      inst.selectSong(songId, { openSongsTab: true });
+    }
+  };
 }
 
 // 2. SIGHT-READING SPEED DRILL ENGINE

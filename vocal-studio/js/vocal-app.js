@@ -10,6 +10,7 @@
         VocalTheory: require("./vocal-theory.js"),
         PitchEngine: require("./pitch-engine.js"),
         VocalBounds: require("./vocal-bounds.js"),
+        VocalExpression: require("./vocal-expression.js"),
         VocalExercises: require("./vocal-exercises.js"),
         VocalAudio: require("./vocal-audio.js"),
         VocalVisualizer: require("./vocal-visualizer.js")
@@ -27,6 +28,24 @@
   }
 })(typeof self !== "undefined" ? self : this, function (M) {
   const SETTINGS_KEY = "vocal_studio_settings_v1";
+  const SONG_HISTORY_KEY = "vocal_studio_song_history_v1";
+
+  function loadSongHistory() {
+    try {
+      const raw = localStorage.getItem(SONG_HISTORY_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return (parsed && typeof parsed === "object") ? parsed : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveSongHistory(history) {
+    try {
+      localStorage.setItem(SONG_HISTORY_KEY, JSON.stringify(history));
+    } catch (e) {}
+  }
 
   function escapeHtml(str) {
     return String(str == null ? "" : str)
@@ -267,38 +286,114 @@
           </div>
         </div>
 
-        <!-- MODE 4: MELODY / SONG SING-ALONG -->
+        <!-- MODE 4: MELODY / SONG SING-ALONG STUDIO -->
         <div class="vs-mode-panel" data-panel="songs">
           <div class="vs-card">
+            <!-- Live Karaoke Teleprompter & Active Expression Strip -->
+            <div class="vs-karaoke-banner" data-vs="karaokeBanner">
+              <div class="vs-karaoke-top">
+                <span class="vs-karaoke-badge" data-vs="karaokeSongBadge">🎼 Select a song below &amp; hit Sing Along</span>
+                <div class="vs-karaoke-live-pills">
+                  <span class="vs-hw-pill" data-vs="liveDynPill">Dyn: -- dB</span>
+                  <span class="vs-hw-pill" data-vs="liveTonePill">Tone: --</span>
+                  <span class="vs-hw-pill" data-vs="livePhrasePill">Bar --</span>
+                </div>
+              </div>
+              <div class="vs-karaoke-line" data-vs="karaokeCurrentLine">Pick any song from your repertoire, shift the key to fit your voice, and sing with full piano accompaniment!</div>
+              <div class="vs-karaoke-next" data-vs="karaokeNextLine"></div>
+            </div>
+
+            <!-- Transport & Mix Row -->
             <div class="vs-controls-row">
-              <select class="vs-select" data-vs="songSelect" style="min-width:230px;"></select>
+              <select class="vs-select" data-vs="songSelect" style="min-width:210px; max-width:280px;" aria-label="Selected Song"></select>
+              <button type="button" class="vs-btn vs-btn-primary" data-vs="songStartBtn">▶ Sing Along</button>
+              <button type="button" class="vs-btn" data-vs="songStopBtn">■ Stop &amp; Analyze</button>
+              <button type="button" class="vs-btn" data-vs="songHearVoiceBtn" title="Play back your last recorded vocal take">🎧 Hear My Voice</button>
+              <button type="button" class="vs-btn" data-vs="songHearMixBtn" title="Replay your vocal take synced with the piano backing track">🎹 Voice + Piano</button>
               <select class="vs-select" data-vs="songSpeedSelect" title="Song Tempo">
                 <option value="0.65">65% Slow</option>
                 <option value="0.8">80% Practice</option>
+                <option value="0.9">90% Relaxed</option>
                 <option value="1" selected>100% Tempo</option>
-                <option value="1.15">115% Brisk</option>
+                <option value="1.1">110% Upbeat</option>
+                <option value="1.2">120% Brisk</option>
               </select>
-              <select class="vs-select" data-vs="songTransposeSelect" title="Key Transposition">
-                <option value="auto" selected>Auto-Fit My Range</option>
-                <option value="0">Original Key (0 st)</option>
-                <option value="-12">-12 st (1 Oct Down)</option>
-                <option value="-7">-7 st</option>
-                <option value="-5">-5 st</option>
-                <option value="-2">-2 st</option>
-                <option value="2">+2 st</option>
-                <option value="5">+5 st</option>
-                <option value="7">+7 st</option>
-                <option value="12">+12 st (1 Oct Up)</option>
-              </select>
-              <label style="font-size:0.78rem; color:var(--vs-muted);">
-                <input type="checkbox" data-vs="songGuideCheck" checked> Piano Guide
-              </label>
-              <button type="button" class="vs-btn vs-btn-primary" data-vs="songStartBtn">▶ Sing Along</button>
-              <button type="button" class="vs-btn" data-vs="songStopBtn">■ Stop &amp; Grade</button>
-              <button type="button" class="vs-btn" data-vs="songHearVoiceBtn" title="Play back your last recorded vocal take">🎧 Hear My Voice</button>
             </div>
-            <div style="font-size:0.82rem; color:var(--vs-muted);" data-vs="songMetaText">Pick a song and click Sing Along — blocks scroll toward the playhead!</div>
+
+            <!-- Studio Pitch Shifter Deck (-12..+12 st + Fine Detune + Range Comfort) -->
+            <div class="vs-pitch-shift-deck">
+              <div class="vs-pitch-shift-row">
+                <strong style="font-size:0.8rem; color:#e2e8f0;">🎚️ Pitch Shifter:</strong>
+                <button type="button" class="vs-btn vs-btn-sm" data-vs="shiftOctDownBtn" title="Shift song down 1 octave (-12 st)">-Oct</button>
+                <button type="button" class="vs-btn vs-btn-sm" data-vs="shiftDownBtn" title="Shift song down 1 semitone">-1 st</button>
+                <input type="range" min="-12" max="12" step="1" value="0" data-vs="songPitchShiftSlider" style="width:135px;" aria-label="Song Pitch Shift Semitones">
+                <button type="button" class="vs-btn vs-btn-sm" data-vs="shiftUpBtn" title="Shift song up 1 semitone">+1 st</button>
+                <button type="button" class="vs-btn vs-btn-sm" data-vs="shiftOctUpBtn" title="Shift song up 1 octave (+12 st)">+Oct</button>
+                <button type="button" class="vs-btn vs-btn-sm" data-vs="shiftOrigBtn" title="Reset to Original Key (0 st)">Original</button>
+                <button type="button" class="vs-btn vs-btn-sm vs-btn-accent" data-vs="shiftAutoFitBtn" title="Automatically shift key to sit comfortably inside your calibrated vocal range">🎯 Auto-Fit Range</button>
+                <span class="vs-hw-pill" data-vs="shiftReadoutPill">Auto (0 st)</span>
+              </div>
+              <div class="vs-pitch-shift-row" style="margin-top:0.45rem;">
+                <label style="font-size:0.76rem; color:var(--vs-muted); display:inline-flex; align-items:center; gap:0.35rem;">
+                  Fine Tune: <strong data-vs="songDetuneVal">0¢</strong>
+                  <input type="range" min="-50" max="50" step="5" value="0" data-vs="songDetuneSlider" style="width:86px;" aria-label="Fine Pitch Shift Cents">
+                </label>
+                <span class="vs-range-fit-badge" data-vs="songRangeFitBadge">Range Fit: --</span>
+                <label style="font-size:0.76rem; color:var(--vs-muted); display:inline-flex; align-items:center; gap:0.25rem;">
+                  <input type="checkbox" data-vs="songBackingCheck" checked> 🎹 Piano Chords
+                </label>
+                <input type="range" min="0" max="100" value="65" data-vs="songBackingVolSlider" style="width:62px;" title="Backing Piano Volume" aria-label="Backing Piano Volume">
+                <select class="vs-select" data-vs="songGuideModeSelect" title="Vocal Melody Guide Level" style="padding:0.28rem 0.5rem; font-size:0.76rem;">
+                  <option value="full" selected>🎵 Melody Guide: Full</option>
+                  <option value="soft">🎵 Melody Guide: Soft</option>
+                  <option value="off">🎤 Melody Guide: Off (Karaoke)</option>
+                </select>
+                <label style="font-size:0.76rem; color:var(--vs-muted); display:inline-flex; align-items:center; gap:0.25rem;">
+                  <input type="checkbox" data-vs="songCountInCheck" checked> ⏱️ Count-In
+                </label>
+              </div>
+              <div class="vs-pitch-shift-row" style="margin-top:0.45rem;">
+                <span style="font-size:0.76rem; color:var(--vs-muted);">Section:</span>
+                <select class="vs-select" data-vs="songSectionSelect" style="padding:0.26rem 0.5rem; font-size:0.76rem;">
+                  <option value="full" selected>Full Song</option>
+                  <option value="bars4">Opening 4 Bars</option>
+                  <option value="bars8">Opening 8 Bars</option>
+                  <option value="custom">Custom Measures (A–B)</option>
+                </select>
+                <span class="vs-section-ab-wrap" data-vs="songAbWrap" style="display:none; align-items:center; gap:0.35rem; font-size:0.76rem; color:var(--vs-muted);">
+                  Bars
+                  <input type="number" min="1" max="64" value="1" data-vs="songStartBarInput" class="vs-select" style="width:54px; padding:0.22rem 0.4rem;">
+                  to
+                  <input type="number" min="1" max="64" value="4" data-vs="songEndBarInput" class="vs-select" style="width:54px; padding:0.22rem 0.4rem;">
+                </span>
+                <label style="font-size:0.76rem; color:var(--vs-muted); display:inline-flex; align-items:center; gap:0.25rem;">
+                  <input type="checkbox" data-vs="songLoopCheck"> 🔁 Loop Section
+                </label>
+              </div>
+            </div>
+
+            <div style="font-size:0.8rem; color:var(--vs-muted); margin-bottom:0.55rem;" data-vs="songMetaText">Pick a song and click Sing Along — blocks scroll toward the playhead!</div>
+
+            <!-- Deep Post-Song Performance & Emotion Report -->
             <div class="vs-report-box" data-vs="songReportBox" style="display:none;"></div>
+
+            <!-- Searchable Repertoire Song Browser -->
+            <div class="vs-song-browser">
+              <div class="vs-song-browser-head">
+                <strong style="font-size:0.86rem; color:#e2e8f0;">📚 Choose Any Song From Your Library</strong>
+                <div class="vs-controls-row" style="margin-bottom:0; gap:0.45rem;">
+                  <input type="search" class="vs-select vs-search-input" data-vs="songSearchInput" placeholder="Search songs or lyrics…" aria-label="Search Vocal Songs">
+                  <select class="vs-select" data-vs="songCategoryFilter" aria-label="Filter Songs by Category">
+                    <option value="all">All Categories</option>
+                  </select>
+                  <label style="font-size:0.75rem; color:var(--vs-muted); display:inline-flex; align-items:center; gap:0.25rem;">
+                    <input type="checkbox" data-vs="songComfortOnlyCheck"> Fits Range (0 st)
+                  </label>
+                  <span class="vs-hw-pill" data-vs="songCountPill">0 songs</span>
+                </div>
+              </div>
+              <div class="vs-song-grid" data-vs="songBrowserGrid"></div>
+            </div>
           </div>
         </div>
 
@@ -368,6 +463,154 @@
     `;
   }
 
+  function renderDeepSongReportHtml(report, songTitle, playbackShift = 0) {
+    if (!report) return "";
+    if (!report.hasEnoughData) {
+      return renderReportHtml(report, `${songTitle || "Song"} Performance Report`);
+    }
+
+    const p = report.pillars || {};
+    const arch = report.archetype || { icon: "🎤", title: "Vocal Take", tagline: "", narrative: "" };
+    const dyn = report.dynamicsSummary || { dynamicRangeDb: 0, climaxLiftDb: 0 };
+    const tone = report.toneSummary || { dominantColor: "Balanced" };
+    const techTipsHtml = (report.technicalTips || []).map(t => `<li>${escapeHtml(t)}</li>`).join("");
+    const emoTipsHtml = (report.emotionalTips || []).map(t => `<li>${escapeHtml(t)}</li>`).join("");
+
+    const momentsHtml = (report.bestMoment || report.focusMoment) ? `
+      <div class="vs-moments-grid">
+        ${report.bestMoment ? `
+          <div class="vs-moment-card vs-moment-best">
+            <div class="vs-moment-hdr">🌟 Best Emotional Moment • Bars ${report.bestMoment.measureStart}–${report.bestMoment.measureEnd}</div>
+            <div class="vs-moment-lyric">"${escapeHtml(report.bestMoment.lyricLine)}"</div>
+            <div class="vs-moment-meta">Emotion <strong>${report.bestMoment.emotionScore}%</strong> • Pitch <strong>${report.bestMoment.pitchScore}%</strong> • Sweep ${report.bestMoment.dynamicRangeDb} dB</div>
+          </div>
+        ` : ""}
+        ${report.focusMoment ? `
+          <div class="vs-moment-card vs-moment-focus">
+            <div class="vs-moment-hdr">🎯 Biggest Growth Opportunity • Bars ${report.focusMoment.measureStart}–${report.focusMoment.measureEnd}</div>
+            <div class="vs-moment-lyric">"${escapeHtml(report.focusMoment.lyricLine)}"</div>
+            <div class="vs-moment-meta">${escapeHtml(report.focusMoment.verdict)} (Pitch ${report.focusMoment.pitchScore}% • Emotion ${report.focusMoment.emotionScore}%)
+              <button type="button" class="vs-btn vs-btn-sm" data-drill-phrase="${report.focusMoment.measureStart}-${report.focusMoment.measureEnd}" style="margin-left:0.4rem;">🔁 Drill These Bars</button>
+            </div>
+          </div>
+        ` : ""}
+      </div>
+    ` : "";
+
+    const phrasesHtml = (report.phrases && report.phrases.length) ? `
+      <div style="margin-top:0.8rem;">
+        <div style="font-size:0.78rem; font-weight:700; color:#cbd5e1; margin-bottom:0.4rem;">📜 Phrase-by-Phrase Storytelling Breakdown (click Drill to loop any phrase)</div>
+        <div class="vs-phrase-grid">
+          ${report.phrases.map(ph => `
+            <div class="vs-phrase-card">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:0.4rem;">
+                <span style="font-size:0.7rem; font-weight:800; color:#7dd3fc;">Bars ${ph.measureStart}–${ph.measureEnd}</span>
+                <span style="font-size:0.72rem; font-weight:800; color:${ph.emotionScore >= 78 ? "#f472b6" : "#94a3b8"};">❤️ ${ph.emotionScore}% • 🎯 ${ph.pitchScore}%</span>
+              </div>
+              <div class="vs-phrase-lyric">"${escapeHtml(ph.lyricLine)}"</div>
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:0.35rem; margin-top:0.35rem;">
+                <span style="font-size:0.7rem; color:#94a3b8;">${escapeHtml(ph.verdict)}</span>
+                <button type="button" class="vs-btn vs-btn-sm" data-drill-phrase="${ph.measureStart}-${ph.measureEnd}">🔁 Drill</button>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    ` : "";
+
+    const shiftLabel = playbackShift === 0 ? "Original (0 st)" : `${playbackShift > 0 ? "+" : ""}${playbackShift} st`;
+
+    return `
+      <div class="vs-deep-report-head">
+        <div>
+          <strong style="font-size:1.08rem; color:#f8fafc;">🏆 ${escapeHtml(songTitle || "Song")} — Deep Performance &amp; Emotion Analysis</strong>
+          <div style="font-size:0.78rem; color:#94a3b8; margin-top:0.18rem;">
+            ${escapeHtml(report.biasLabel)} • Mean Error ±${report.meanAbsCents}¢ • Qualified Tier: <strong style="color:#6ee7b7;">${escapeHtml(report.qualifiedTier ? report.qualifiedTier.badge : "Novice")}</strong>
+          </div>
+        </div>
+        <div class="vs-score-badges">
+          <div class="vs-score-pill vs-score-overall">
+            <span class="vs-score-lbl">OVERALL</span>
+            <span class="vs-score-num">${escapeHtml(report.performanceGrade)} · ${report.performanceScore}%</span>
+          </div>
+          <div class="vs-score-pill vs-score-emotion">
+            <span class="vs-score-lbl">❤️ EMOTION</span>
+            <span class="vs-score-num">${report.emotionScore}%</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Emotional Delivery Archetype Banner -->
+      <div class="vs-archetype-card">
+        <div class="vs-archetype-icon">${arch.icon}</div>
+        <div>
+          <div class="vs-archetype-title">${escapeHtml(arch.title)} — <span style="font-weight:600; color:#cbd5e1;">${escapeHtml(arch.tagline)}</span></div>
+          <div class="vs-archetype-desc">${escapeHtml(arch.narrative)}</div>
+        </div>
+      </div>
+
+      <!-- Visualizers: 6-Axis Expression Radar + Emotional/Dynamic Arc Timeline -->
+      <div class="vs-report-charts-grid">
+        <div class="vs-chart-box">
+          <div class="vs-chart-title">🕸️ 6-Axis Vocal &amp; Expression Radar</div>
+          <canvas class="vs-radar-canvas" data-vs="songRadarCanvas"></canvas>
+        </div>
+        <div class="vs-chart-box">
+          <div class="vs-chart-title">📈 Song Emotional &amp; Dynamic Energy Arc</div>
+          <canvas class="vs-arc-canvas" data-vs="songArcCanvas"></canvas>
+        </div>
+      </div>
+
+      <!-- 6 Core Performance Pillars -->
+      <div class="vs-telemetry-grid" style="grid-template-columns:repeat(6, minmax(0,1fr)); margin-bottom:0.65rem;">
+        <div class="vs-stat-tile"><span class="vs-stat-lbl">🎯 Pitch</span><span class="vs-stat-val" style="color:#34d399;">${p.pitch}%</span></div>
+        <div class="vs-stat-tile"><span class="vs-stat-lbl">🌊 Dynamics</span><span class="vs-stat-val" style="color:#38bdf8;">${p.dynamics}%</span></div>
+        <div class="vs-stat-tile"><span class="vs-stat-lbl">✨ Tone</span><span class="vs-stat-val" style="color:#fbbf24;">${p.tone}%</span></div>
+        <div class="vs-stat-tile"><span class="vs-stat-lbl">🎻 Nuance</span><span class="vs-stat-val" style="color:#c084fc;">${p.nuance}%</span></div>
+        <div class="vs-stat-tile"><span class="vs-stat-lbl">⏱️ Timing</span><span class="vs-stat-val" style="color:#60a5fa;">${p.timing}%</span></div>
+        <div class="vs-stat-tile"><span class="vs-stat-lbl">❤️ Emotion</span><span class="vs-stat-val" style="color:#f472b6;">${p.emotion}%</span></div>
+      </div>
+
+      <!-- Deep Acoustic Detail Pills -->
+      <div class="vs-acoustic-pills">
+        <span class="vs-hw-pill">Dynamic Sweep: ${dyn.dynamicRangeDb} dB</span>
+        <span class="vs-hw-pill">Climax Lift: ${dyn.climaxLiftDb >= 0 ? "+" : ""}${dyn.climaxLiftDb} dB</span>
+        <span class="vs-hw-pill">Dominant Tone: ${escapeHtml(tone.dominantColor)}</span>
+        <span class="vs-hw-pill">Vibrato Bloom: ${report.vibratoBloomPct || 0}%</span>
+        <span class="vs-hw-pill">In-Bounds: ${report.inBoundsPct}% (Bull's-Eye ${report.perfectPct}%)</span>
+        <span class="vs-hw-pill">Breath Support: ${report.breathSupportScore != null ? report.breathSupportScore + "%" : "--"}</span>
+      </div>
+
+      <!-- Recorded Take Pitch-Shifted Playback Studio -->
+      <div class="vs-replay-studio">
+        <strong style="font-size:0.78rem; color:#e2e8f0;">🎧 Review &amp; Pitch-Shift Your Recording:</strong>
+        <label style="font-size:0.75rem; color:#94a3b8; display:inline-flex; align-items:center; gap:0.35rem;">
+          Voice Shift: <strong data-vs="replayShiftLabel" style="color:#7dd3fc;">${escapeHtml(shiftLabel)}</strong>
+          <input type="range" min="-12" max="12" step="1" value="${playbackShift}" data-vs="replayShiftSlider" style="width:115px;" aria-label="Recorded Voice Playback Pitch Shift">
+        </label>
+        <button type="button" class="vs-btn vs-btn-sm vs-btn-primary" data-vs="replayShiftedVoiceBtn">🎚️ Hear Voice</button>
+        <button type="button" class="vs-btn vs-btn-sm" data-vs="replayWithBackingBtn">🎹 Hear Voice + Piano</button>
+        <button type="button" class="vs-btn vs-btn-sm" data-vs="replayStopBtn">⏹ Stop</button>
+      </div>
+
+      ${momentsHtml}
+
+      <!-- Split Emotional & Technical Coaching -->
+      <div class="vs-coaching-split">
+        <div>
+          <div style="font-size:0.78rem; font-weight:700; color:#f472b6;">❤️ Emotional Storytelling &amp; Expression Coaching:</div>
+          <ul class="vs-tips-list">${emoTipsHtml}</ul>
+        </div>
+        <div>
+          <div style="font-size:0.78rem; font-weight:700; color:#7dd3fc;">🎯 Technical Vocal Craft Coaching:</div>
+          <ul class="vs-tips-list">${techTipsHtml}</ul>
+        </div>
+      </div>
+
+      ${phrasesHtml}
+    `;
+  }
+
   /**
    * Mounts a complete, isolated Vocal Studio instance inside `containerElement`.
    *
@@ -384,11 +627,13 @@
     }
 
     const settings = loadSettings();
+    const songHistory = loadSongHistory();
     const audio = new M.VocalAudio.VocalAudioEngine({ audioContext: options.audioContext });
     audio.noiseGateRms = settings.noiseGateRms;
     audio.rawMusicMode = settings.rawMusicMode;
     audio.setMicGain(settings.micGain || 1.6);
     audio.setSynthVolume(settings.synthVolume);
+    audio.setBackingVolume(typeof settings.backingVolume === "number" ? settings.backingVolume : 0.65);
 
     const tracker = new M.PitchEngine.VocalPitchTracker({
       a4Hz: settings.a4Hz,
@@ -433,16 +678,36 @@
       warmupLastPlayedIdx: -1,
       warmupSamples: [],
 
-      // Mode 4: Song Sing-Along
+      // Mode 4: Song Sing-Along Studio
       songId: songCatalog[0] ? songCatalog[0].id : "",
       songSpeed: 1,
-      songTransposeMode: "auto",
+      songTransposeMode: "auto",   // "auto" | integer semitones
+      songTransposeSemitones: 0,
+      songDetuneCents: 0,
+      songGuideMode: "full",       // "full" | "soft" | "off"
+      songBackingEnabled: true,
+      songCountInEnabled: true,
+      songSectionMode: "full",     // "full" | "bars4" | "bars8" | "custom"
+      songStartBar: 1,
+      songEndBar: 4,
+      songLoopEnabled: false,
+      songSearchQuery: "",
+      songCategoryFilter: "all",
+      songComfortOnly: false,
       parsedSong: null,
       songPlaying: false,
       songStartMs: 0,
+      songSectionStartBeat: 0,
+      songSectionEndBeat: 0,
+      songCountInBeats: 0,
+      songLastCountClick: -999,
       songCurrentBeat: 0,
       songLastGuideIdx: -1,
-      songSamples: []
+      songLastAccompIdx: -1,
+      songSamples: [],
+      songLastReport: null,
+      replayVoiceShift: 0,
+      lastExpression: null
     };
 
     function showAlert(msg) {
@@ -594,29 +859,217 @@
 
     function populateSongDropdown() {
       const sel = q("songSelect");
-      if (!sel) return;
-      sel.innerHTML = songCatalog.map(s =>
-        `<option value="${escapeHtml(s.id)}">${escapeHtml(s.title)} (${escapeHtml(s.category || "Vocal")})</option>`
-      ).join("");
-      sel.value = state.songId;
+      if (sel) {
+        sel.innerHTML = songCatalog.map(s =>
+          `<option value="${escapeHtml(s.id)}">${escapeHtml(s.title)} (${escapeHtml(s.category || "Vocal")})</option>`
+        ).join("");
+        sel.value = state.songId;
+      }
+
+      const catSel = q("songCategoryFilter");
+      if (catSel) {
+        const cats = [...new Set(songCatalog.map(s => s.category || "Vocal"))];
+        catSel.innerHTML = `<option value="all">All Categories (${songCatalog.length})</option>` +
+          cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+        catSel.value = state.songCategoryFilter;
+      }
+      renderSongBrowserGrid();
+    }
+
+    function renderSongBrowserGrid() {
+      const grid = q("songBrowserGrid");
+      const countPill = q("songCountPill");
+      if (!grid) return;
+      const filtered = M.VocalExercises.filterVocalSongs(songCatalog, {
+        query: state.songSearchQuery,
+        category: state.songCategoryFilter,
+        rangeLowMidi: settings.rangeLowMidi,
+        rangeHighMidi: settings.rangeHighMidi,
+        comfortOnly: state.songComfortOnly
+      });
+      if (countPill) countPill.textContent = `${filtered.length} song${filtered.length === 1 ? "" : "s"}`;
+
+      if (!filtered.length) {
+        grid.innerHTML = `<div style="grid-column:1/-1; padding:0.9rem; text-align:center; color:var(--vs-muted); font-size:0.8rem;">No songs match your filter — try clearing the search or unchecking "Fits Range (0 st)".</div>`;
+        return;
+      }
+
+      grid.innerHTML = filtered.map(song => {
+        const isSelected = song.id === state.songId;
+        const hist = songHistory[song.id];
+        const previewLyrics = (typeof song.lyrics === "string" && song.lyrics.trim())
+          ? song.lyrics.replace(/\|/g, " / ").replace(/_/g, "").replace(/\s+/g, " ").trim().slice(0, 56)
+          : (song.tip || "").slice(0, 56);
+        const bestBadge = hist
+          ? `<span class="vs-song-best-badge">${escapeHtml(hist.grade || "B")} ${hist.bestOverall}% · ❤️${hist.bestEmotion}%</span>`
+          : "";
+        return `
+          <button type="button" class="vs-song-card${isSelected ? " active" : ""}" data-pick-song="${escapeHtml(song.id)}">
+            <div class="vs-song-card-top">
+              <span class="vs-song-card-title">${escapeHtml(song.title)}</span>
+              ${bestBadge}
+            </div>
+            <div class="vs-song-card-meta">
+              <span>${escapeHtml(song.category || "Vocal")}</span>
+              <span>• ${song.tempo || 96} BPM</span>
+              <span>• ${escapeHtml(song.timeSig || "4/4")}</span>
+            </div>
+            <div class="vs-song-card-lyrics">${escapeHtml(previewLyrics || "Melody ready to sing")}</div>
+          </button>
+        `;
+      }).join("");
+
+      grid.querySelectorAll("[data-pick-song]").forEach(card => {
+        card.addEventListener("click", () => {
+          selectSongById(card.dataset.pickSong, { openSongsTab: false });
+        });
+      });
+    }
+
+    function selectSongById(songId, opts = {}) {
+      const found = songCatalog.find(s => s.id === songId);
+      if (!found) return false;
+      state.songId = found.id;
+      state.songPlaying = false;
+      audio.stopAllSynthVoices();
+      const sel = q("songSelect");
+      if (sel) sel.value = found.id;
+      if (opts.openSongsTab) {
+        const tab = rootEl.querySelector('.vs-mode-tab[data-mode="songs"]');
+        if (tab) tab.click();
+      }
+      rebuildParsedSong();
+      renderSongBrowserGrid();
+      return true;
+    }
+
+    function updatePitchShiftDeckUI() {
+      const ps = state.parsedSong;
+      if (!ps) return;
+      const slider = q("songPitchShiftSlider");
+      if (slider) slider.value = String(Math.max(-12, Math.min(12, ps.transposeShift)));
+
+      const readout = q("shiftReadoutPill");
+      if (readout) {
+        const sign = ps.transposeShift > 0 ? "+" : "";
+        const prefix = state.songTransposeMode === "auto" ? "Auto: " : "Manual: ";
+        readout.textContent = `${prefix}${sign}${ps.transposeShift} st`;
+      }
+
+      const detuneLbl = q("songDetuneVal");
+      if (detuneLbl) detuneLbl.textContent = `${state.songDetuneCents > 0 ? "+" : ""}${state.songDetuneCents}¢`;
+
+      const fitBadge = q("songRangeFitBadge");
+      if (fitBadge) {
+        const origSpan = `${M.VocalTheory.midiToPitch(ps.originalMinMidi)}–${M.VocalTheory.midiToPitch(ps.originalMaxMidi)}`;
+        const shiftedSpan = `${M.VocalTheory.midiToPitch(ps.minMidi)}–${M.VocalTheory.midiToPitch(ps.maxMidi)}`;
+        const icon = ps.rangeFit.status === "comfortable" ? "✅" : (ps.rangeFit.status === "stretch" ? "⚠️" : "🔴");
+        fitBadge.textContent = `${icon} ${origSpan} → ${shiftedSpan} (${ps.rangeFit.label})`;
+        fitBadge.className = `vs-range-fit-badge vs-fit-${ps.rangeFit.status}`;
+      }
+    }
+
+    function updateKaraokeBanner(currentBeat = null, activeNote = null) {
+      const ps = state.parsedSong;
+      const badge = q("karaokeSongBadge");
+      const curLineEl = q("karaokeCurrentLine");
+      const nextLineEl = q("karaokeNextLine");
+      const barPill = q("livePhrasePill");
+      if (!ps) return;
+
+      if (badge) {
+        const shiftStr = ps.transposeShift === 0 ? "Orig Key" : `${ps.transposeShift > 0 ? "+" : ""}${ps.transposeShift} st`;
+        badge.textContent = `🎼 ${ps.title} • ${Math.round(ps.tempo * state.songSpeed)} BPM • ${shiftStr}`;
+      }
+
+      if (currentBeat === null || !state.songPlaying) {
+        const firstPhrase = ps.phrases && ps.phrases[0] ? ps.phrases[0].lyricLine : (ps.lyricPreview || "Ready to sing!");
+        const secondPhrase = ps.phrases && ps.phrases[1] ? ps.phrases[1].lyricLine : "";
+        if (curLineEl) curLineEl.textContent = firstPhrase;
+        if (nextLineEl) nextLineEl.textContent = secondPhrase ? `Next: ${secondPhrase}` : "";
+        if (barPill) barPill.textContent = `${ps.totalMeasures || 1} Bars`;
+        return;
+      }
+
+      if (currentBeat < state.songSectionStartBeat) {
+        const beatsLeft = Math.ceil(state.songSectionStartBeat - currentBeat);
+        if (curLineEl) curLineEl.innerHTML = `<span class="vs-karaoke-active">Get ready… ${beatsLeft}</span>`;
+        if (nextLineEl) nextLineEl.textContent = ps.phrases && ps.phrases[0] ? `Coming up: ${ps.phrases[0].lyricLine}` : "";
+        if (barPill) barPill.textContent = `Count-In`;
+        return;
+      }
+
+      const activePhraseIdx = ps.phrases.findIndex(ph => currentBeat >= ph.startBeat - 0.15 && currentBeat <= ph.endBeat + 0.15);
+      const phrase = activePhraseIdx >= 0 ? ps.phrases[activePhraseIdx] : (ps.phrases[0] || null);
+      const nextPhrase = activePhraseIdx >= 0 && ps.phrases[activePhraseIdx + 1] ? ps.phrases[activePhraseIdx + 1] : null;
+
+      if (barPill) {
+        barPill.textContent = activeNote ? `Bar ${activeNote.measure} / ${ps.totalMeasures}` : (phrase ? `Bars ${phrase.measureStart}–${phrase.measureEnd}` : "Singing");
+      }
+
+      if (curLineEl && phrase) {
+        // Highlight active lyric word inside the phrase!
+        const phraseNotes = phrase.noteIndices.map(idx => ps.notes[idx]).filter(Boolean);
+        const tokensHtml = phraseNotes.map(n => {
+          const text = n.lyric || n.pitch;
+          const isCur = activeNote && activeNote.index === n.index;
+          const isPast = currentBeat >= n.endBeat;
+          const cls = isCur ? "vs-karaoke-active" : (isPast ? "vs-karaoke-past" : "");
+          return `<span class="${cls}">${escapeHtml(text)}</span>`;
+        }).join(" ");
+        curLineEl.innerHTML = tokensHtml || escapeHtml(phrase.lyricLine);
+      }
+      if (nextLineEl) {
+        nextLineEl.textContent = nextPhrase ? `Next: ${nextPhrase.lyricLine}` : "Final phrase — hold with feeling!";
+      }
+    }
+
+    function getActiveSongSection() {
+      const ps = state.parsedSong;
+      if (!ps) return { startBeat: 0, endBeat: 0, measureStart: 1, measureEnd: 1 };
+      if (state.songSectionMode === "bars4") return M.VocalExercises.getSongSectionBounds(ps, 1, 4);
+      if (state.songSectionMode === "bars8") return M.VocalExercises.getSongSectionBounds(ps, 1, 8);
+      if (state.songSectionMode === "custom") return M.VocalExercises.getSongSectionBounds(ps, state.songStartBar, state.songEndBar);
+      return { startBeat: 0, endBeat: ps.totalBeats, measureStart: 1, measureEnd: ps.totalMeasures || 1 };
     }
 
     function rebuildParsedSong() {
       const song = songCatalog.find(s => s.id === state.songId) || songCatalog[0];
       if (!song) return;
-      const transposeVal = state.songTransposeMode === "auto" ? null : parseInt(state.songTransposeMode, 10);
+      const transposeVal = state.songTransposeMode === "auto" ? null : state.songTransposeSemitones;
       state.parsedSong = M.VocalExercises.parseVocalSong(song, {
         rangeLowMidi: settings.rangeLowMidi,
         rangeHighMidi: settings.rangeHighMidi,
-        transposeSemitones: transposeVal
+        transposeSemitones: transposeVal,
+        detuneCents: state.songDetuneCents
       });
+      if (state.songTransposeMode === "auto") {
+        state.songTransposeSemitones = state.parsedSong.transposeShift;
+      }
+
+      const startIn = q("songStartBarInput");
+      const endIn = q("songEndBarInput");
+      const maxBar = Math.max(1, state.parsedSong.totalMeasures || 1);
+      if (startIn) startIn.max = String(maxBar);
+      if (endIn) {
+        endIn.max = String(maxBar);
+        if (state.songEndBar > maxBar) {
+          state.songEndBar = maxBar;
+          endIn.value = String(maxBar);
+        }
+      }
+
       const metaEl = q("songMetaText");
       if (metaEl && state.parsedSong) {
         const shiftLabel = state.parsedSong.transposeShift === 0
           ? "Original Key"
-          : `Transposed ${state.parsedSong.transposeShift > 0 ? "+" : ""}${state.parsedSong.transposeShift} st to fit range`;
-        metaEl.textContent = `${state.parsedSong.title} • ${state.parsedSong.notes.length} vocal notes • ${Math.round(state.parsedSong.tempo * state.songSpeed)} BPM • ${shiftLabel}${state.parsedSong.tip ? ` — ${state.parsedSong.tip}` : ""}`;
+          : `Shifted ${state.parsedSong.transposeShift > 0 ? "+" : ""}${state.parsedSong.transposeShift} st`;
+        const detuneLabel = state.songDetuneCents ? ` (${state.songDetuneCents > 0 ? "+" : ""}${state.songDetuneCents}¢)` : "";
+        const chordInfo = state.parsedSong.accompaniment.length ? `${state.parsedSong.accompaniment.length} piano chords` : "melody guide";
+        metaEl.textContent = `${state.parsedSong.title} • ${state.parsedSong.notes.length} vocal notes • ${chordInfo} • ${Math.round(state.parsedSong.tempo * state.songSpeed)} BPM • ${shiftLabel}${detuneLabel}${state.parsedSong.tip ? ` — ${state.parsedSong.tip}` : ""}`;
       }
+      updatePitchShiftDeckUI();
+      updateKaraokeBanner(null, null);
     }
 
     function populateWizardPresets() {
@@ -699,16 +1152,105 @@
       if (typeof options.onSessionComplete === "function") options.onSessionComplete(report);
     }
 
+    function bindSongReportActions(box, report) {
+      if (!box) return;
+      if (report && report.hasEnoughData) {
+        M.VocalVisualizer.renderExpressionRadar(box.querySelector('[data-vs="songRadarCanvas"]'), report.pillars);
+        M.VocalVisualizer.renderEmotionalArc(box.querySelector('[data-vs="songArcCanvas"]'), report.timeline, report.bestMoment);
+      }
+
+      const replaySlider = box.querySelector('[data-vs="replayShiftSlider"]');
+      const replayLbl = box.querySelector('[data-vs="replayShiftLabel"]');
+      if (replaySlider) {
+        replaySlider.addEventListener("input", (e) => {
+          state.replayVoiceShift = parseInt(e.target.value, 10) || 0;
+          if (replayLbl) {
+            replayLbl.textContent = state.replayVoiceShift === 0
+              ? "Original (0 st)"
+              : `${state.replayVoiceShift > 0 ? "+" : ""}${state.replayVoiceShift} st`;
+          }
+        });
+      }
+
+      box.querySelector('[data-vs="replayShiftedVoiceBtn"]')?.addEventListener("click", () => {
+        if (!audio.hasVoiceRecording()) {
+          showAlert("Sing a take with your microphone active first so we can replay & pitch-shift your voice.");
+          return;
+        }
+        showAlert("");
+        audio.playLastVoiceRecording({ semitones: state.replayVoiceShift });
+      });
+
+      box.querySelector('[data-vs="replayWithBackingBtn"]')?.addEventListener("click", () => {
+        if (!audio.hasVoiceRecording()) {
+          showAlert("Sing a take with your microphone active first to hear your voice with the piano accompaniment.");
+          return;
+        }
+        showAlert("");
+        audio.playLastVoiceWithBacking(state.parsedSong, {
+          semitones: state.replayVoiceShift,
+          bpm: Math.max(40, (state.parsedSong ? state.parsedSong.tempo : 96) * state.songSpeed),
+          startBeat: state.songSectionStartBeat,
+          endBeat: state.songSectionEndBeat,
+          a4Hz: settings.a4Hz,
+          detuneCents: state.songDetuneCents
+        });
+      });
+
+      box.querySelector('[data-vs="replayStopBtn"]')?.addEventListener("click", () => {
+        audio.stopVoicePlayback();
+        audio.stopAllSynthVoices();
+      });
+
+      // Phrase-level 1-click A-B Drill loop buttons
+      box.querySelectorAll("[data-drill-phrase]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const [sBar, eBar] = String(btn.dataset.drillPhrase || "1-4").split("-").map(x => parseInt(x, 10));
+          if (!sBar || !eBar) return;
+          state.songSectionMode = "custom";
+          state.songStartBar = sBar;
+          state.songEndBar = eBar;
+          state.songLoopEnabled = true;
+          if (q("songSectionSelect")) q("songSectionSelect").value = "custom";
+          if (q("songAbWrap")) q("songAbWrap").style.display = "inline-flex";
+          if (q("songStartBarInput")) q("songStartBarInput").value = String(sBar);
+          if (q("songEndBarInput")) q("songEndBarInput").value = String(eBar);
+          if (q("songLoopCheck")) q("songLoopCheck").checked = true;
+          showAlert(`Looping Bars ${sBar}–${eBar}! Click ▶ Sing Along to practice this phrase.`);
+        });
+      });
+    }
+
     function finishSongSession() {
       state.songPlaying = false;
       audio.stopVoiceRecording();
       audio.stopAllSynthVoices();
-      const report = M.VocalBounds.summarizeVocalSession(state.songSamples, getBounds());
+      const report = (M.VocalExpression && typeof M.VocalExpression.analyzePerformanceExpression === "function")
+        ? M.VocalExpression.analyzePerformanceExpression(state.songSamples, state.parsedSong, getBounds())
+        : M.VocalBounds.summarizeVocalSession(state.songSamples, getBounds());
+      state.songLastReport = report;
+
+      // Save personal bests to localStorage if meaningful singing was captured
+      if (state.parsedSong && report && report.hasEnoughData) {
+        const prev = songHistory[state.parsedSong.id] || { bestOverall: 0, bestEmotion: 0, takes: 0 };
+        songHistory[state.parsedSong.id] = {
+          bestOverall: Math.max(prev.bestOverall || 0, report.performanceScore || 0),
+          bestEmotion: Math.max(prev.bestEmotion || 0, report.emotionScore || 0),
+          grade: (report.performanceScore || 0) >= (prev.bestOverall || 0) ? (report.performanceGrade || "B") : (prev.grade || "B"),
+          archetype: report.archetype ? report.archetype.title : "",
+          takes: (prev.takes || 0) + 1
+        };
+        saveSongHistory(songHistory);
+        renderSongBrowserGrid();
+      }
+
       const box = q("songReportBox");
       if (box) {
         box.style.display = "block";
-        box.innerHTML = renderReportHtml(report, `${state.parsedSong ? state.parsedSong.title : "Song"} Intonation Report`);
+        box.innerHTML = renderDeepSongReportHtml(report, state.parsedSong ? state.parsedSong.title : "Song", state.replayVoiceShift);
+        bindSongReportActions(box, report);
       }
+      updateKaraokeBanner(null, null);
       if (typeof options.onSessionComplete === "function") options.onSessionComplete(report);
     }
 
@@ -719,15 +1261,38 @@
       if (!state.mounted) return;
       const bounds = getBounds();
 
-      // 1. Read microphone & run YIN DSP
+      // 1. Read microphone (filtered pitch + raw full-spectrum tone) & run YIN + Expression DSP
       let telemetry = null;
+      let exprFrame = null;
       if (audio.isMicActive) {
-        const read = audio.readMicBuffer();
+        const read = typeof audio.readExpressionMicBuffers === "function"
+          ? audio.readExpressionMicBuffers()
+          : audio.readMicBuffer();
         if (read) {
-          telemetry = tracker.processFrame(read.buffer, read.sampleRate, nowMs);
+          const pitchBuf = read.filteredBuffer || read.buffer;
+          const rawBuf = read.rawBuffer || pitchBuf;
+          telemetry = tracker.processFrame(pitchBuf, read.sampleRate, nowMs);
+          if (M.VocalExpression && typeof M.VocalExpression.extractAcousticExpressionFrame === "function") {
+            exprFrame = M.VocalExpression.extractAcousticExpressionFrame(rawBuf, read.sampleRate, telemetry);
+          }
         }
       }
       state.lastTelemetry = telemetry;
+      state.lastExpression = exprFrame;
+
+      // Update live Dynamics & Tone pills in Song Sing-Along
+      const dynPill = q("liveDynPill");
+      if (dynPill) {
+        dynPill.textContent = (telemetry && telemetry.voiced && exprFrame)
+          ? `Dyn: ${exprFrame.db} dB`
+          : "Dyn: -- dB";
+      }
+      const tonePill = q("liveTonePill");
+      if (tonePill) {
+        tonePill.textContent = (telemetry && telemetry.voiced && exprFrame)
+          ? `Tone: ${exprFrame.toneLabel}`
+          : "Tone: --";
+      }
 
       // Update live input level meter
       const levelFill = q("levelFill");
@@ -738,9 +1303,11 @@
 
       // 2. Determine active target note & melody blocks based on mode
       let targetMidi = null;
+      let activeSongBlock = null;
       let melodyBlocks = null;
       let currentBeat = 0;
       let ribbonBpm = 96;
+      let countInLabel = "";
 
       if (state.mode === "tuner") {
         targetMidi = state.tunerTargetMidi;
@@ -784,21 +1351,78 @@
       } else if (state.mode === "songs" && state.songPlaying && state.parsedSong) {
         melodyBlocks = state.parsedSong.notes;
         ribbonBpm = Math.max(40, state.parsedSong.tempo * state.songSpeed);
-        currentBeat = ((nowMs - state.songStartMs) / 1000) * (ribbonBpm / 60);
+        const elapsedBeats = ((nowMs - state.songStartMs) / 1000) * (ribbonBpm / 60);
+        currentBeat = state.songSectionStartBeat - state.songCountInBeats + elapsedBeats;
         state.songCurrentBeat = currentBeat;
-        const activeBlock = melodyBlocks.find(n => currentBeat >= n.onsetBeat && currentBeat < n.endBeat);
-        if (activeBlock) {
-          targetMidi = activeBlock.midi;
-          if (activeBlock.index !== state.songLastGuideIdx) {
-            state.songLastGuideIdx = activeBlock.index;
-            const guideCheck = q("songGuideCheck");
-            if (!guideCheck || guideCheck.checked) {
-              audio.playReferenceNote(activeBlock.midi, (activeBlock.beats * 60) / ribbonBpm * 0.88, { a4Hz: settings.a4Hz, gain: 0.22 });
+
+        // Count-in bar clicks & visual banner before entering section start beat
+        if (currentBeat < state.songSectionStartBeat) {
+          const beatsToGo = state.songSectionStartBeat - currentBeat;
+          const countStep = Math.ceil(beatsToGo);
+          countInLabel = `Count-In: ${countStep}`;
+          if (countStep !== state.songLastCountClick && countStep >= 1) {
+            state.songLastCountClick = countStep;
+            audio.playCountInClick(countStep === state.songCountInBeats);
+          }
+          updateKaraokeBanner(currentBeat, null);
+        } else {
+          // Start voice recording right when singing begins (so replay aligns cleanly with backing chords!)
+          if (audio.isMicActive && !audio.isRecordingVoice && !state.songLoopEnabled) {
+            audio.startVoiceRecording();
+          }
+
+          // Trigger warm piano accompaniment chords (`lh` + `dyads`)
+          if (state.songBackingEnabled && Array.isArray(state.parsedSong.accompaniment)) {
+            const accomp = state.parsedSong.accompaniment;
+            for (let ai = state.songLastAccompIdx + 1; ai < accomp.length; ai++) {
+              const ev = accomp[ai];
+              if (ev.onsetBeat < state.songSectionStartBeat - 0.01) {
+                state.songLastAccompIdx = ai;
+                continue;
+              }
+              if (ev.onsetBeat <= currentBeat + 0.03 && ev.onsetBeat <= state.songSectionEndBeat + 0.05) {
+                state.songLastAccompIdx = ai;
+                const durSec = Math.max(0.25, (ev.beats * 60) / ribbonBpm * 0.92);
+                audio.playAccompanimentChord(ev.midis, durSec, {
+                  a4Hz: settings.a4Hz,
+                  detuneCents: state.songDetuneCents
+                });
+              } else {
+                break;
+              }
             }
           }
-        }
-        if (currentBeat > state.parsedSong.totalBeats + 1.0) {
-          finishSongSession();
+
+          // Trigger optional vocal melody guide (`full`, `soft`, or `off`)
+          activeSongBlock = melodyBlocks.find(n => currentBeat >= n.onsetBeat && currentBeat < n.endBeat) || null;
+          if (activeSongBlock) {
+            targetMidi = activeSongBlock.midi + (state.songDetuneCents / 100);
+            if (activeSongBlock.index !== state.songLastGuideIdx) {
+              state.songLastGuideIdx = activeSongBlock.index;
+              if (state.songGuideMode !== "off") {
+                const guideGain = state.songGuideMode === "soft" ? 0.11 : 0.24;
+                audio.playReferenceNote(activeSongBlock.midi, (activeSongBlock.beats * 60) / ribbonBpm * 0.88, {
+                  a4Hz: settings.a4Hz,
+                  detuneCents: state.songDetuneCents,
+                  gain: guideGain
+                });
+              }
+            }
+          }
+          updateKaraokeBanner(currentBeat, activeSongBlock);
+
+          // Check end of section or song
+          if (currentBeat > state.songSectionEndBeat + 0.65) {
+            if (state.songLoopEnabled) {
+              state.songStartMs = nowMs;
+              state.songCountInBeats = 0;
+              state.songLastGuideIdx = -1;
+              state.songLastAccompIdx = -1;
+              audio.stopAllSynthVoices();
+            } else {
+              finishSongSession();
+            }
+          }
         }
       }
 
@@ -811,12 +1435,13 @@
         evalRes = M.VocalBounds.evaluatePitchFrame(telemetry, evalTarget, bounds, { a4Hz: settings.a4Hz });
       }
 
-      // Record scrolling pitch trace
+      // Record scrolling pitch trace (with RMS for loudness-reactive expressive ribbon)
       state.trace.push({
         timeMs: nowMs,
         voiced: Boolean(telemetry && telemetry.voiced),
         rawMidi: telemetry ? telemetry.rawMidi : null,
         centerMidi: telemetry ? telemetry.centerMidi : null,
+        rms: telemetry ? telemetry.rms : 0,
         zone: evalRes ? evalRes.zone : "silent"
       });
       while (state.trace.length > 360 || (state.trace.length > 2 && nowMs - state.trace[0].timeMs > 6000)) {
@@ -880,17 +1505,31 @@
             }
           }
         }
-      } else if (state.mode === "songs" && state.songPlaying && evalRes && evalRes.voiced && targetMidi !== null) {
+      } else if (state.mode === "songs" && state.songPlaying && currentBeat >= state.songSectionStartBeat && activeSongBlock) {
+        const isVoicedFrame = Boolean(evalRes && evalRes.voiced && telemetry);
         state.songSamples.push({
-          cents: evalRes.cents,
-          absCents: evalRes.absCents,
-          inBounds: evalRes.inBounds,
-          isPerfect: evalRes.isPerfect,
-          rms: telemetry.rms,
-          isOnset: telemetry.voicedDurationMs < 140,
-          stabilityCents: telemetry.stabilityCents,
-          vibratoRateHz: telemetry.vibratoRateHz,
-          vibratoDepthCents: telemetry.vibratoDepthCents
+          timeMs: nowMs,
+          beat: currentBeat,
+          measure: activeSongBlock.measure,
+          targetMidi,
+          targetNoteIndex: activeSongBlock.index,
+          isClimax: Boolean(activeSongBlock.isClimax),
+          voiced: isVoicedFrame,
+          cents: isVoicedFrame ? evalRes.cents : null,
+          absCents: isVoicedFrame ? evalRes.absCents : null,
+          inBounds: isVoicedFrame ? evalRes.inBounds : false,
+          isPerfect: isVoicedFrame ? evalRes.isPerfect : false,
+          rms: telemetry ? telemetry.rms : 0,
+          db: exprFrame ? exprFrame.db : (telemetry ? telemetry.db : -100),
+          clarity: telemetry ? telemetry.clarity : 0,
+          isOnset: isVoicedFrame ? telemetry.voicedDurationMs < 140 : false,
+          stabilityCents: isVoicedFrame ? telemetry.stabilityCents : 0,
+          vibratoRateHz: isVoicedFrame ? telemetry.vibratoRateHz : 0,
+          vibratoDepthCents: isVoicedFrame ? telemetry.vibratoDepthCents : 0,
+          warmthRatio: exprFrame ? exprFrame.warmthRatio : 0.5,
+          presenceRatio: exprFrame ? exprFrame.presenceRatio : 0.15,
+          breathiness: exprFrame ? exprFrame.breathiness : 0.15,
+          toneLabel: exprFrame ? exprFrame.toneLabel : "Balanced"
         });
       }
 
@@ -945,7 +1584,10 @@
       // Compute dynamic Y-axis viewport for pitch ribbon
       let viewMin = settings.rangeLowMidi - 2;
       let viewMax = settings.rangeHighMidi + 2;
-      if (targetMidi !== null && !melodyBlocks) {
+      if (state.mode === "songs" && state.parsedSong) {
+        viewMin = Math.min(viewMin, state.parsedSong.minMidi - 3);
+        viewMax = Math.max(viewMax, state.parsedSong.maxMidi + 3);
+      } else if (targetMidi !== null && !melodyBlocks) {
         viewMin = Math.min(viewMin, targetMidi - 6);
         viewMax = Math.max(viewMax, targetMidi + 6);
       }
@@ -958,6 +1600,7 @@
         melodyBlocks,
         currentBeat,
         bpm: ribbonBpm,
+        countInLabel,
         viewMinMidi: viewMin,
         viewMaxMidi: viewMax
       });
@@ -1171,39 +1814,130 @@
       rebuildActiveWarmup(false);
     });
 
-    // Mode 4 controls
-    q("songSelect")?.addEventListener("change", (e) => {
-      state.songId = e.target.value;
-      state.songPlaying = false;
+    // Mode 4 controls: Sing-Along Studio, Full Pitch Shifter & Song Browser
+    function setManualPitchShift(semitones) {
+      const clamped = Math.max(-12, Math.min(12, Math.round(semitones)));
+      state.songTransposeMode = "manual";
+      state.songTransposeSemitones = clamped;
       rebuildParsedSong();
+    }
+
+    q("songSelect")?.addEventListener("change", (e) => {
+      selectSongById(e.target.value, { openSongsTab: false });
     });
     q("songSpeedSelect")?.addEventListener("change", (e) => {
       state.songSpeed = parseFloat(e.target.value) || 1;
       rebuildParsedSong();
     });
-    q("songTransposeSelect")?.addEventListener("change", (e) => {
-      state.songTransposeMode = e.target.value;
+    q("songPitchShiftSlider")?.addEventListener("input", (e) => {
+      setManualPitchShift(parseInt(e.target.value, 10) || 0);
+    });
+    q("shiftDownBtn")?.addEventListener("click", () => {
+      const cur = state.parsedSong ? state.parsedSong.transposeShift : state.songTransposeSemitones;
+      setManualPitchShift(cur - 1);
+    });
+    q("shiftUpBtn")?.addEventListener("click", () => {
+      const cur = state.parsedSong ? state.parsedSong.transposeShift : state.songTransposeSemitones;
+      setManualPitchShift(cur + 1);
+    });
+    q("shiftOctDownBtn")?.addEventListener("click", () => {
+      const cur = state.parsedSong ? state.parsedSong.transposeShift : state.songTransposeSemitones;
+      setManualPitchShift(cur - 12);
+    });
+    q("shiftOctUpBtn")?.addEventListener("click", () => {
+      const cur = state.parsedSong ? state.parsedSong.transposeShift : state.songTransposeSemitones;
+      setManualPitchShift(cur + 12);
+    });
+    q("shiftOrigBtn")?.addEventListener("click", () => {
+      setManualPitchShift(0);
+    });
+    q("shiftAutoFitBtn")?.addEventListener("click", () => {
+      state.songTransposeMode = "auto";
       rebuildParsedSong();
     });
+    q("songDetuneSlider")?.addEventListener("input", (e) => {
+      state.songDetuneCents = parseInt(e.target.value, 10) || 0;
+      rebuildParsedSong();
+    });
+    q("songBackingCheck")?.addEventListener("change", (e) => {
+      state.songBackingEnabled = Boolean(e.target.checked);
+    });
+    q("songBackingVolSlider")?.addEventListener("input", (e) => {
+      const vol = Number(e.target.value) / 100;
+      settings.backingVolume = vol;
+      audio.setBackingVolume(vol);
+      saveSettings(settings);
+    });
+    q("songGuideModeSelect")?.addEventListener("change", (e) => {
+      state.songGuideMode = e.target.value || "full";
+    });
+    q("songCountInCheck")?.addEventListener("change", (e) => {
+      state.songCountInEnabled = Boolean(e.target.checked);
+    });
+    q("songSectionSelect")?.addEventListener("change", (e) => {
+      state.songSectionMode = e.target.value || "full";
+      const wrap = q("songAbWrap");
+      if (wrap) wrap.style.display = state.songSectionMode === "custom" ? "inline-flex" : "none";
+    });
+    q("songStartBarInput")?.addEventListener("change", (e) => {
+      state.songStartBar = Math.max(1, parseInt(e.target.value, 10) || 1);
+      if (state.songEndBar < state.songStartBar) {
+        state.songEndBar = state.songStartBar;
+        if (q("songEndBarInput")) q("songEndBarInput").value = String(state.songEndBar);
+      }
+    });
+    q("songEndBarInput")?.addEventListener("change", (e) => {
+      state.songEndBar = Math.max(state.songStartBar, parseInt(e.target.value, 10) || state.songStartBar);
+    });
+    q("songLoopCheck")?.addEventListener("change", (e) => {
+      state.songLoopEnabled = Boolean(e.target.checked);
+    });
+
+    q("songSearchInput")?.addEventListener("input", (e) => {
+      state.songSearchQuery = e.target.value || "";
+      renderSongBrowserGrid();
+    });
+    q("songCategoryFilter")?.addEventListener("change", (e) => {
+      state.songCategoryFilter = e.target.value || "all";
+      renderSongBrowserGrid();
+    });
+    q("songComfortOnlyCheck")?.addEventListener("change", (e) => {
+      state.songComfortOnly = Boolean(e.target.checked);
+      renderSongBrowserGrid();
+    });
+
     q("songStartBtn")?.addEventListener("click", async () => {
+      showAlert("");
+      audio.stopVoicePlayback();
       if (!audio.isMicActive) {
         await toggleMic();
       }
       rebuildParsedSong();
+      const sec = getActiveSongSection();
+      state.songSectionStartBeat = sec.startBeat;
+      state.songSectionEndBeat = sec.endBeat;
+      state.songCountInBeats = state.songCountInEnabled ? (state.parsedSong ? state.parsedSong.beatsPerMeasure || 4 : 4) : 0;
+      state.songLastCountClick = -999;
       state.songPlaying = true;
       state.songStartMs = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
-      state.songCurrentBeat = 0;
+      state.songCurrentBeat = sec.startBeat - state.songCountInBeats;
       state.songLastGuideIdx = -1;
+      state.songLastAccompIdx = -1;
       state.songSamples = [];
-      if (audio.isMicActive) audio.startVoiceRecording();
+      state.replayVoiceShift = 0;
+      if (audio.isMicActive && state.songCountInBeats === 0) {
+        audio.startVoiceRecording();
+      }
       const box = q("songReportBox");
       if (box) box.style.display = "none";
     });
     q("songStopBtn")?.addEventListener("click", () => {
+      audio.stopVoicePlayback();
       if (state.songPlaying || state.songSamples.length) finishSongSession();
       else {
         state.songPlaying = false;
         audio.stopVoiceRecording();
+        audio.stopAllSynthVoices();
       }
     });
     q("songHearVoiceBtn")?.addEventListener("click", () => {
@@ -1212,7 +1946,22 @@
         return;
       }
       showAlert("");
-      audio.playLastVoiceRecording();
+      audio.playLastVoiceRecording({ semitones: state.replayVoiceShift });
+    });
+    q("songHearMixBtn")?.addEventListener("click", () => {
+      if (!audio.hasVoiceRecording()) {
+        showAlert("Sing a song take with your microphone first to hear your voice mixed with the piano accompaniment.");
+        return;
+      }
+      showAlert("");
+      audio.playLastVoiceWithBacking(state.parsedSong, {
+        semitones: state.replayVoiceShift,
+        bpm: Math.max(40, (state.parsedSong ? state.parsedSong.tempo : 96) * state.songSpeed),
+        startBeat: state.songSectionStartBeat,
+        endBeat: state.songSectionEndBeat,
+        a4Hz: settings.a4Hz,
+        detuneCents: state.songDetuneCents
+      });
     });
 
     // Mode 5: Range & Mic Wizard controls
@@ -1261,6 +2010,7 @@
     if (q("micGainLabel")) q("micGainLabel").textContent = `${(settings.micGain || 1.6).toFixed(1)}x`;
     if (q("noiseGateSlider")) q("noiseGateSlider").value = String(Math.max(2, Math.min(35, Math.round((settings.noiseGateRms || 0.005) * 1000))));
     if (q("synthVolSlider")) q("synthVolSlider").value = String(Math.round(settings.synthVolume * 100));
+    if (q("songBackingVolSlider")) q("songBackingVolSlider").value = String(Math.round((typeof settings.backingVolume === "number" ? settings.backingVolume : 0.65) * 100));
     if (q("a4Input")) q("a4Input").value = String(settings.a4Hz);
     if (q("customPassSlider")) q("customPassSlider").value = String(settings.customBounds.inBoundsCents);
     if (q("customHoldSlider")) q("customHoldSlider").value = String(settings.customBounds.holdMs);
@@ -1291,6 +2041,8 @@
         saveSettings(settings);
         updateTierUI();
       },
+      selectSong: (songId, opts = { openSongsTab: true }) => selectSongById(songId, opts),
+      setPitchShift: (semitones) => setManualPitchShift(semitones),
       getState: () => ({ ...state, settings: { ...settings }, bounds: getBounds() }),
       unmount: () => {
         state.mounted = false;

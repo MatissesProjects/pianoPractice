@@ -501,8 +501,406 @@
   display: block;
 }
 
+/* --- Sing-Along Studio: Karaoke Teleprompter, Pitch Shifter, Song Browser & Deep Emotion Report --- */
+
+.vocal-studio-root .vs-btn-sm {
+  padding: 0.28rem 0.56rem;
+  font-size: 0.74rem;
+  border-radius: 7px;
+}
+
+.vocal-studio-root .vs-btn-accent {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #7dd3fc;
+}
+
+.vocal-studio-root .vs-karaoke-banner {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.88), rgba(30, 41, 74, 0.78));
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 11px;
+  padding: 0.75rem 0.95rem;
+  margin-bottom: 0.75rem;
+}
+
+.vocal-studio-root .vs-karaoke-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.45rem;
+}
+
+.vocal-studio-root .vs-karaoke-badge {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #7dd3fc;
+}
+
+.vocal-studio-root .vs-karaoke-live-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.vocal-studio-root .vs-karaoke-line {
+  font-size: 1.18rem;
+  font-weight: 800;
+  color: #f8fafc;
+  line-height: 1.38;
+  letter-spacing: 0.01em;
+}
+
+.vocal-studio-root .vs-karaoke-line .vs-karaoke-active {
+  color: #34d399;
+  text-shadow: 0 0 12px rgba(52, 211, 153, 0.55);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.vocal-studio-root .vs-karaoke-line .vs-karaoke-past {
+  color: #64748b;
+}
+
+.vocal-studio-root .vs-karaoke-next {
+  font-size: 0.8rem;
+  color: var(--vs-muted);
+  margin-top: 0.28rem;
+  min-height: 1.1rem;
+}
+
+.vocal-studio-root .vs-pitch-shift-deck {
+  background: rgba(11, 17, 32, 0.58);
+  border: 1px solid var(--vs-border);
+  border-radius: 10px;
+  padding: 0.65rem 0.8rem;
+  margin-bottom: 0.65rem;
+}
+
+.vocal-studio-root .vs-pitch-shift-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.vocal-studio-root .vs-range-fit-badge {
+  padding: 0.22rem 0.58rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  border: 1px solid var(--vs-border);
+}
+
+.vocal-studio-root .vs-fit-comfortable {
+  background: rgba(52, 211, 153, 0.14);
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #6ee7b7;
+}
+
+.vocal-studio-root .vs-fit-stretch {
+  background: rgba(251, 191, 36, 0.15);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+
+.vocal-studio-root .vs-fit-out_of_range {
+  background: rgba(248, 113, 113, 0.16);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+
+.vocal-studio-root .vs-song-browser {
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(45, 63, 102, 0.7);
+}
+
+.vocal-studio-root .vs-song-browser-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.55rem;
+  margin-bottom: 0.65rem;
+}
+
+.vocal-studio-root .vs-search-input {
+  min-width: 185px;
+}
+
+.vocal-studio-root .vs-song-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.5rem;
+  max-height: 270px;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+
+.vocal-studio-root .vs-song-card {
+  text-align: left;
+  background: rgba(11, 17, 32, 0.65);
+  border: 1px solid var(--vs-border);
+  border-radius: 9px;
+  padding: 0.55rem 0.68rem;
+  color: var(--vs-text);
+  cursor: pointer;
+  transition: all 0.14s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+}
+
+.vocal-studio-root .vs-song-card:hover {
+  border-color: var(--vs-accent);
+  background: rgba(56, 189, 248, 0.1);
+}
+
+.vocal-studio-root .vs-song-card.active {
+  border-color: var(--vs-good);
+  background: linear-gradient(135deg, rgba(52, 211, 153, 0.16), rgba(56, 189, 248, 0.12));
+}
+
+.vocal-studio-root .vs-song-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.35rem;
+}
+
+.vocal-studio-root .vs-song-card-title {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #f8fafc;
+  line-height: 1.25;
+}
+
+.vocal-studio-root .vs-song-best-badge {
+  font-size: 0.66rem;
+  font-weight: 800;
+  padding: 0.12rem 0.4rem;
+  border-radius: 999px;
+  background: rgba(244, 114, 182, 0.18);
+  border: 1px solid rgba(244, 114, 182, 0.45);
+  color: #fbcfe8;
+  white-space: nowrap;
+}
+
+.vocal-studio-root .vs-song-card-meta {
+  font-size: 0.69rem;
+  color: #7dd3fc;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.28rem;
+}
+
+.vocal-studio-root .vs-song-card-lyrics {
+  font-size: 0.71rem;
+  color: var(--vs-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vocal-studio-root .vs-deep-report-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.vocal-studio-root .vs-score-badges {
+  display: flex;
+  gap: 0.55rem;
+}
+
+.vocal-studio-root .vs-score-pill {
+  padding: 0.38rem 0.72rem;
+  border-radius: 10px;
+  text-align: center;
+  min-width: 96px;
+}
+
+.vocal-studio-root .vs-score-overall {
+  background: rgba(52, 211, 153, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.48);
+}
+
+.vocal-studio-root .vs-score-emotion {
+  background: rgba(244, 114, 182, 0.16);
+  border: 1px solid rgba(244, 114, 182, 0.48);
+}
+
+.vocal-studio-root .vs-score-lbl {
+  display: block;
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: #cbd5e1;
+  letter-spacing: 0.05em;
+}
+
+.vocal-studio-root .vs-score-num {
+  display: block;
+  font-size: 1.15rem;
+  font-weight: 900;
+  color: #ffffff;
+}
+
+.vocal-studio-root .vs-archetype-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.75rem 0.88rem;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(244, 114, 182, 0.12), rgba(56, 189, 248, 0.1));
+  border: 1px solid rgba(244, 114, 182, 0.35);
+  margin-bottom: 0.75rem;
+}
+
+.vocal-studio-root .vs-archetype-icon {
+  font-size: 1.9rem;
+  line-height: 1;
+}
+
+.vocal-studio-root .vs-archetype-title {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #f8fafc;
+  margin-bottom: 0.22rem;
+}
+
+.vocal-studio-root .vs-archetype-desc {
+  font-size: 0.8rem;
+  color: #cbd5e1;
+  line-height: 1.44;
+}
+
+.vocal-studio-root .vs-report-charts-grid {
+  display: grid;
+  grid-template-columns: minmax(250px, 0.95fr) minmax(290px, 1.35fr);
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.vocal-studio-root .vs-chart-box {
+  background: #0b1222;
+  border: 1px solid var(--vs-border);
+  border-radius: 10px;
+  padding: 0.55rem 0.65rem;
+}
+
+.vocal-studio-root .vs-chart-title {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #94a3b8;
+  margin-bottom: 0.35rem;
+}
+
+.vocal-studio-root .vs-radar-canvas,
+.vocal-studio-root .vs-arc-canvas {
+  width: 100%;
+  height: 220px;
+  display: block;
+  border-radius: 8px;
+}
+
+.vocal-studio-root .vs-acoustic-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+}
+
+.vocal-studio-root .vs-replay-studio {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  margin-bottom: 0.75rem;
+}
+
+.vocal-studio-root .vs-moments-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin-bottom: 0.75rem;
+}
+
+.vocal-studio-root .vs-moment-card {
+  padding: 0.65rem 0.78rem;
+  border-radius: 9px;
+  border: 1px solid var(--vs-border);
+}
+
+.vocal-studio-root .vs-moment-best {
+  background: rgba(52, 211, 153, 0.1);
+  border-color: rgba(52, 211, 153, 0.4);
+}
+
+.vocal-studio-root .vs-moment-focus {
+  background: rgba(245, 158, 11, 0.1);
+  border-color: rgba(245, 158, 11, 0.4);
+}
+
+.vocal-studio-root .vs-moment-hdr {
+  font-size: 0.73rem;
+  font-weight: 800;
+  color: #e2e8f0;
+  margin-bottom: 0.22rem;
+}
+
+.vocal-studio-root .vs-moment-lyric {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #ffffff;
+  font-style: italic;
+  margin-bottom: 0.22rem;
+}
+
+.vocal-studio-root .vs-moment-meta {
+  font-size: 0.73rem;
+  color: #cbd5e1;
+}
+
+.vocal-studio-root .vs-coaching-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.vocal-studio-root .vs-phrase-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 0.48rem;
+}
+
+.vocal-studio-root .vs-phrase-card {
+  background: rgba(15, 23, 42, 0.62);
+  border: 1px solid rgba(45, 63, 102, 0.85);
+  border-radius: 8px;
+  padding: 0.5rem 0.62rem;
+}
+
+.vocal-studio-root .vs-phrase-lyric {
+  font-size: 0.76rem;
+  color: #f1f5f9;
+  margin-top: 0.2rem;
+  font-style: italic;
+}
+
 @media (max-width: 920px) {
-  .vocal-studio-root .vs-stage-grid {
+  .vocal-studio-root .vs-stage-grid,
+  .vocal-studio-root .vs-report-charts-grid,
+  .vocal-studio-root .vs-moments-grid,
+  .vocal-studio-root .vs-coaching-split {
     grid-template-columns: 1fr;
   }
   .vocal-studio-root .vs-mode-tabs {
