@@ -703,6 +703,20 @@
   - [x] **Automated Verification (`tests/test_score_engine.js` Test 49)**:
     - [x] Added VM assertions verifying catalog rendering, top-match highlighting, quiet latch, next-note auto-reset, and stray-note auto-clearing — all **9/9 Vocal Studio + 75/75 Piano Practice Lab tests passing**.
 
+- [x] **Milestone 54: Deep Song Sing-Along Studio, Full Pitch Shifting & Vocal Emotion/Expression Analysis (`vocal-studio/SINGALONG_EXPRESSION_PLAN.md`)**
+  - [x] **Acoustic Vocal Expression, Emotion & OLA Pitch-Shift Engine (`vocal-studio/js/vocal-expression.js`)**:
+    - [x] Added 60 FPS Goertzel spectral tone extractor (`extractAcousticExpressionFrame`) measuring warmth, singer's formant presence (`2.4–3.6 kHz`), air/breathiness, and tone color (`Intimate & Airy`, `Resonant Ring`, `Warm & Rich`, `Bright Edge`).
+    - [x] Added 6-pillar performance & emotion evaluator (`analyzePerformanceExpression`) scoring **Pitch**, **Dynamics** (dB sweep, swells, climax alignment), **Tone & Warmth**, **Vibrato & Phrasing Nuance** (vibrato bloom, legato continuity, attack), **Timing & Sustain Follow-Through**, and **❤️ Emotional Impact**, plus emotional delivery archetypes, Best Emotional Moment vs Growth Focus detection, phrase-by-phrase breakdown, and split Technical + Emotional coaching.
+    - [x] Implemented pure-JS phase-aligned Hann-windowed Overlap-Add vocal pitch shifter (`pitchShiftPcmOLA`, `-12..+12` semitones preserving exact original duration).
+  - [x] **Multi-Track Song Parser, Piano Accompaniment & Dual Analyser (`vocal-studio/js/vocal-exercises.js`, `vocal-audio.js`)**:
+    - [x] Upgraded `parseVocalSong()` to parse `lh` bass + `dyads` chords in lockstep with `rh` melody across all 96 catalog songs + 5 vocal starters, group 2-bar lyric `phrases[]`, flag melodic `isClimax` notes, compute `rangeFit` comfort diagnostics, and support arbitrary `-12..+12 st` + `±50¢` fine detune.
+    - [x] Added dual raw+filtered mic analysers, warm polyphonic `playAccompanimentChord()`, `playCountInClick()`, pitch-shifted voice take playback, and synchronized Voice + Piano Backing replay.
+  - [x] **Sing-Along Studio Visualizers, Karaoke UI & Host Handoff (`vocal-studio/js/vocal-visualizer.js`, `vocal-app.js`, `styles.css`, `index.html`, `js/edu-modes.js`, `js/tune-test.js`)**:
+    - [x] Added loudness-reactive pitch ribbon, climax stars, count-in overlay, 6-axis **Expression Radar Chart**, and **Emotional & Dynamic Energy Arc Timeline**.
+    - [x] Built searchable 100+ song catalog browser with personal best badges, full `-12..+12 st` + `±50¢` Pitch Shifter Deck, Karaoke Lyric Teleprompter, Piano Chords/Melody Guide mix controls, A-B phrase looping (`🔁 Drill Phrase`), Voice Pitch-Shift Review Studio, and `🎤 Sing` handoff from Tune Test.
+  - [x] **Automated Verification (`vocal-studio/tests/test_expression_and_shift.js`, `tests/test_score_engine.js` Test 50)**:
+    - [x] Verified acoustic tone extraction, expressive vs flat-robotic emotion discrimination, OLA pitch-shift frequency accuracy & duration preservation, and multi-track parsing across all 96 repertoire songs — **13/13 Vocal Studio + 26/26 Education + 50/50 Score Engine tests passing (89/89 total)** with zero `../` upward dependencies.
+
 
 
 

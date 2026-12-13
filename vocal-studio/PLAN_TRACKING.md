@@ -42,3 +42,28 @@
   - [x] Embed cleanly as the `🎤 Vocal Studio` tab inside Piano Practice Lab (`index.html`, `js/edu-modes.js`) passing all 80 catalog songs (`Test 49` passing — 75/75 host tests + 9/9 Vocal Studio tests)
   - [x] Add `VocalNoteSegmenter`, singing-tuned DSP thresholds, Mic Boost (`1.0x–4.0x`), `MediaRecorder` "Hear My Voice" playback, Breath Support & Clean Attack coaching, and Sing/Hum Mic mode inside Tune Test
   - [x] Update `PLAN_TRACKING.md` and commit changes in clean logical chunks (local only, no push)
+
+
+---
+
+## Sing-Along Studio, Pitch Shifting & Deep Emotion Expansion (Milestones 6–9)
+
+> Detailed blueprint: [SINGALONG_EXPRESSION_PLAN.md](./SINGALONG_EXPRESSION_PLAN.md)
+
+- [x] **Milestone 6: Vocal Expression & Emotion Analysis Engine + OLA Pitch-Shift DSP**
+  - [x] Implement `vocal-studio/js/vocal-expression.js` (real-time spectral warmth/presence/breathiness extraction, 6-pillar scoring, emotional archetype classification, phrase-by-phrase storytelling breakdown, standout/focus highlights, split technical & emotional coaching)
+  - [x] Implement pure-JS Hann-windowed OLA pitch shifter (`pitchShiftPcmOLA`) preserving duration across `-12..+12` semitones
+
+- [x] **Milestone 7: Multi-Track Song Parser, Backing Accompaniment & Dual Mic Analyser**
+  - [x] Upgrade `vocal-studio/js/vocal-exercises.js` to parse `lh` + `dyads` accompaniment in lockstep with `rh` melody, build 2-bar lyric `phrases[]`, flag melodic `isClimax` notes, compute `rangeFit` comfort diagnostics, support continuous `-12..+12 st` + `detuneCents`, and add `filterVocalSongs()`
+  - [x] Upgrade `vocal-studio/js/vocal-audio.js` with dual raw+filtered analysers (`readExpressionMicBuffers`), warm polyphonic `playAccompanimentChord()`, `playCountInClick()`, and pitch-shifted / backing-mixed vocal take playback
+
+- [x] **Milestone 8: Deep Visualizers, Sing-Along Studio UI & Host Integration**
+  - [x] Upgrade `vocal-studio/js/vocal-visualizer.js` with loudness-reactive pitch ribbon, climax stars, count-in overlay, `renderExpressionRadar()`, and `renderEmotionalArc()`
+  - [x] Upgrade `vocal-studio/js/vocal-app.js` & `vocal-studio/styles.css` with searchable song browser, full `-12..+12 st` pitch-shift deck, karaoke lyric teleprompter, live dynamics/tone telemetry, A-B phrase looping, deep emotion report, pitch-shifted voice audition, and persisted per-song best scores
+  - [x] Load `vocal-expression.js` in `vocal-studio/index.html` and root `index.html`, and add `🎤 Sing` handoff from Tune Test catalog to Vocal Studio Song Sing-Along
+
+- [x] **Milestone 9: Automated Verification, Portability Audit & Clean Local Commits**
+  - [x] Add `vocal-studio/tests/test_expression_and_shift.js` and register in `vocal-studio/tests/run_all.js` (13/13 passing)
+  - [x] Expand host integration test (`tests/test_score_engine.js` Test 50) and verify 100% pass across all suites + zero upward `../` dependencies (89/89 total)
+  - [x] Update `vocal-studio/PLAN_TRACKING.md` and root `PLAN_TRACKING.md` and commit locally in clean logical chunks

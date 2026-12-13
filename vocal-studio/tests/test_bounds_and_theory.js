@@ -142,6 +142,7 @@ console.log("=== Running Vocal Studio Theory, Bounds, Exercises & Portability Te
     "js/vocal-theory.js",
     "js/pitch-engine.js",
     "js/vocal-bounds.js",
+    "js/vocal-expression.js",
     "js/vocal-exercises.js",
     "js/vocal-audio.js",
     "js/vocal-visualizer.js",

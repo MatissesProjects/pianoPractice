@@ -4297,6 +4297,84 @@ const {
   console.log("✔ Test 49: 🎤 Milestone 51 Vocal Pitch & Intonation Studio Integration & Portability passed");
 }
 
+// ==========================================
+// TEST 50: 🎤 Milestone 54 Deep Song Sing-Along, Pitch Shifting & Vocal Emotion Analysis Integration
+// ==========================================
+{
+  const { html, scripts } = loadProjectSources();
+  const eduSrc = scripts["js/edu-modes.js"];
+  const tuneSrc = scripts["js/tune-test.js"];
+  const VocalExercises = require("../vocal-studio/js/vocal-exercises.js");
+  const VocalExpression = require("../vocal-studio/js/vocal-expression.js");
+  const VocalBounds = require("../vocal-studio/js/vocal-bounds.js");
+  const songDb = require("../songs.js");
+
+  assert.ok(html.includes('src="vocal-studio/js/vocal-expression.js"'), "index.html must load vocal-studio/js/vocal-expression.js");
+  assert.ok(eduSrc.includes("window.openSongInVocalStudio"), "edu-modes.js must expose window.openSongInVocalStudio handoff");
+  assert.ok(tuneSrc.includes("tune-cat-sing") && tuneSrc.includes("tune-action-sing-song"), "tune-test.js must include Sing handoff actions to Vocal Studio");
+
+  // Verify every single song in songs.js parses with accompaniment, phrases, rangeFit & arbitrary pitch shifts
+  assert.ok(songDb.length >= 80, "Expected full repertoire songDatabase");
+  songDb.forEach(song => {
+    const parsed0 = VocalExercises.parseVocalSong(song, { rangeLowMidi: 48, rangeHighMidi: 72, transposeSemitones: 0 });
+    assert.ok(parsed0.notes.length > 0, `Song ${song.id} must parse vocal melody notes`);
+    assert.ok(parsed0.accompaniment.length > 0, `Song ${song.id} must parse or derive accompaniment events`);
+    assert.ok(parsed0.phrases.length > 0, `Song ${song.id} must group into lyrical phrases`);
+    assert.ok(parsed0.rangeFit && typeof parsed0.rangeFit.status === "string", `Song ${song.id} must report rangeFit`);
+
+    const shiftedDown3 = VocalExercises.parseVocalSong(song, { rangeLowMidi: 48, rangeHighMidi: 72, transposeSemitones: -3, detuneCents: 15 });
+    assert.strictEqual(shiftedDown3.transposeShift, -3);
+    assert.strictEqual(shiftedDown3.detuneCents, 15);
+    assert.strictEqual(shiftedDown3.notes[0].midi, parsed0.notes[0].midi - 3, `Song ${song.id} melody must shift -3 st cleanly`);
+  });
+
+  // Simulate singing Lean on Me shifted -2 st with expressive dynamics and verify deep 6-pillar emotion report
+  const leanOnMe = songDb.find(s => s.id === "lean-on-me");
+  assert.ok(leanOnMe, "Expected lean-on-me in songDatabase");
+  const parsedLean = VocalExercises.parseVocalSong(leanOnMe, { rangeLowMidi: 48, rangeHighMidi: 72, transposeSemitones: -2 });
+  const simSamples = [];
+  parsedLean.notes.slice(0, 16).forEach((n, idx) => {
+    const db = n.isClimax ? -13 : (-24 + (idx % 4) * 2.5);
+    for (let f = 0; f < 5; f++) {
+      simSamples.push({
+        timeMs: idx * 250 + f * 40,
+        beat: n.onsetBeat + (f / 5) * n.beats,
+        measure: n.measure,
+        targetMidi: n.midi,
+        targetNoteIndex: n.index,
+        isClimax: n.isClimax,
+        voiced: true,
+        cents: (f % 2 === 0 ? 5 : -5),
+        absCents: 5,
+        inBounds: true,
+        isPerfect: true,
+        rms: Math.pow(10, db / 20),
+        db,
+        clarity: 0.93,
+        isOnset: f === 0,
+        stabilityCents: 6,
+        vibratoRateHz: f >= 3 ? 5.5 : 0,
+        vibratoDepthCents: f >= 3 ? 25 : 0,
+        warmthRatio: 0.52,
+        presenceRatio: 0.20,
+        breathiness: 0.15,
+        toneLabel: "Resonant Ring"
+      });
+    }
+  });
+  const deepReport = VocalExpression.analyzePerformanceExpression(simSamples, parsedLean, VocalBounds.resolveBoundsConfig("intermediate"));
+  assert.strictEqual(deepReport.hasEnoughData, true);
+  assert.ok(deepReport.emotionScore >= 75, `Expressive Lean on Me take must score >=75 emotion (got ${deepReport.emotionScore})`);
+  assert.ok(deepReport.performanceScore >= 80, `Expressive Lean on Me take must score >=80 overall (got ${deepReport.performanceScore})`);
+  assert.ok(deepReport.archetype && deepReport.archetype.title, "Deep report must assign an emotional delivery archetype");
+  assert.ok(deepReport.phrases.length >= 2 && deepReport.bestMoment, "Deep report must break down phrases and identify best moment");
+
+  assertValidProjectScripts("Test 50");
+  assertDomIdIntegrity();
+
+  console.log("✔ Test 50: 🎤 Milestone 54 Deep Song Sing-Along, Pitch Shifting & Vocal Emotion Analysis Integration passed");
+}
+
 console.log("=== ALL SCORE ENGINE & BASS CLEF ALIGNMENT TESTS PASSED! ===");
 
 
