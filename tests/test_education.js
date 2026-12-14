@@ -295,7 +295,7 @@ console.log("=== Running Piano Education Suite Tests ===");
   // 14.1 UMD Song Database Export Verification
   const songsFromUmd = require("../songs.js");
   assert.ok(Array.isArray(songsFromUmd), "songs.js must export an Array via UMD module.exports");
-  assert.strictEqual(songsFromUmd.length, 102, "songs.js must contain 102 songs (86 repertoire + 16 curated Scales)");
+  assert.strictEqual(songsFromUmd.length, 107, "songs.js must contain 107 songs (91 repertoire + 16 curated Scales)");
 
   // 14.2 Score Engine Exports on MusicTheory
   assert.strictEqual(typeof MusicTheory.parseToken, "function", "parseToken must be exported on MusicTheory");
@@ -822,7 +822,7 @@ console.log("=== Running Piano Education Suite Tests ===");
 {
   const songDatabase = require("../songs.js");
   assert.strictEqual(typeof MusicTheory.validateSongEncoding, "function", "validateSongEncoding must be exported on MusicTheory");
-  assert.strictEqual(songDatabase.length, 102, "Repertoire must contain 102 songs (86 repertoire + 16 curated Scales)");
+  assert.strictEqual(songDatabase.length, 107, "Repertoire must contain 107 songs (91 repertoire + 16 curated Scales)");
 
   // 21.1 Validate every song in songs.js with strict musical & encoding checks
   songDatabase.forEach((song, idx) => {

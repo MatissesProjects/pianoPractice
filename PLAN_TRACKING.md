@@ -727,6 +727,18 @@
     - [x] *Yesterday* (`yesterday`, 4/4, 74 BPM, Extended Scale)
   - [x] Updated repertoire count assertions & added explicit ballad phrase/accompaniment checks in `tests/test_education.js` and `tests/test_score_engine.js` — **89/89 tests passing**.
 
+- [x] **Milestone 56: Classic Lullaby, Nostalgic & Heartfelt Sing-Along Expansion (102 → 107 Songs + Full Song Upgrades)**
+  - [x] Expanded 2 beloved repertoire staples from 8-bar snippets to full complete sing-along arrangements in `songs.js`:
+    - [x] *Somewhere Over the Rainbow* (`over-the-rainbow`, 4/4, 76 BPM, Extended Scale — upgraded title & expanded from 8 bars to full 32-bar AABA including the *"Someday I'll wish upon a star"* bridge and final verse)
+    - [x] *You Are My Sunshine* (`you-are-my-sunshine`, 4/4, 100 BPM, Harmonic / Dyads — expanded from 8 bars to full 16-bar chorus through *"Please don't take my sunshine away"*)
+  - [x] Added 5 companion warm, nostalgic lullaby & American folk sing-along classics (16 bars each, full `rh`, `lh`, `dyads`, fingerings, and syllable-aligned lyrics in uniform LF format):
+    - [x] *Moon River* (`moon-river`, 3/4, 72 BPM, Harmonic / Dyads)
+    - [x] *When You Wish Upon a Star* (`when-you-wish-upon-a-star`, 4/4, 74 BPM, Extended Scale)
+    - [x] *Edelweiss* (`edelweiss`, 3/4, 84 BPM, Harmonic / Dyads)
+    - [x] *Dream a Little Dream of Me* (`dream-a-little-dream`, 4/4, 80 BPM, Minor / Modal)
+    - [x] *Red River Valley* (`red-river-valley`, 4/4, 80 BPM, Harmonic / Dyads)
+  - [x] Updated repertoire count assertions (102 → 107) & added explicit phrase/accompaniment checks in `tests/test_education.js` and `tests/test_score_engine.js` — **89/89 tests passing**.
+
 
 
 

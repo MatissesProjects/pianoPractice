@@ -3238,7 +3238,7 @@ const {
   const MusicTheory = window.MusicTheory;
 
   // 38.1 All Repertoire Songs Tagged with Valid Instruments
-  assert.strictEqual(songDatabase.length, 102, "Repertoire must contain 102 songs (86 repertoire + 16 curated Scales)");
+  assert.strictEqual(songDatabase.length, 107, "Repertoire must contain 107 songs (91 repertoire + 16 curated Scales)");
   const validPresetIds = new Set(Object.keys(MusicTheory.INSTRUMENT_PRESETS));
 
   songDatabase.forEach((song, idx) => {
@@ -3506,7 +3506,7 @@ const {
 
   // 42.1 Strict LF Line Endings & Repertoire Size
   assert.strictEqual(songsRaw.includes("\r"), false, "songs.js must use uniform LF line endings with zero CR characters");
-  assert.strictEqual(songDatabase.length, 102, "Repertoire must contain exactly 102 songs (86 repertoire + 16 curated Scales)");
+  assert.strictEqual(songDatabase.length, 107, "Repertoire must contain exactly 107 songs (91 repertoire + 16 curated Scales)");
 
   // 42.2 Unique IDs & Category Balance
   const ids = new Set();
@@ -4330,8 +4330,31 @@ const {
     assert.ok(parsed.accompaniment.length >= 16, `Ballad '${bid}' must include rich piano chord accompaniment`);
   });
 
+  // Verify Milestone 56 full expansions (Somewhere Over the Rainbow & You Are My Sunshine) + 5 nostalgic classics
+  const rainbow = songDb.find(s => s.id === "over-the-rainbow");
+  assert.ok(rainbow && rainbow.title === "Somewhere Over the Rainbow", "over-the-rainbow must carry full 'Somewhere Over the Rainbow' title");
+  const parsedRainbow = VocalExercises.parseVocalSong(rainbow, { rangeLowMidi: 48, rangeHighMidi: 72, transposeSemitones: 0 });
+  assert.strictEqual(parsedRainbow.phrases.length, 16, "Somewhere Over the Rainbow (32-bar AABA) must group into 16 lyrical phrases");
+  assert.ok(parsedRainbow.accompaniment.length >= 64, "Somewhere Over the Rainbow must include rich 32-bar piano accompaniment");
+
+  const sunshineAndCompanions = [
+    "you-are-my-sunshine",
+    "moon-river",
+    "when-you-wish-upon-a-star",
+    "edelweiss",
+    "dream-a-little-dream",
+    "red-river-valley"
+  ];
+  sunshineAndCompanions.forEach(cid => {
+    const found = songDb.find(s => s.id === cid);
+    assert.ok(found, `Expected nostalgic classic '${cid}' in songDatabase`);
+    const parsed = VocalExercises.parseVocalSong(found, { rangeLowMidi: 48, rangeHighMidi: 72, transposeSemitones: 0 });
+    assert.strictEqual(parsed.phrases.length, 8, `Classic '${cid}' must group into 8 lyrical phrases`);
+    assert.ok(parsed.accompaniment.length >= 16, `Classic '${cid}' must include rich piano chord accompaniment`);
+  });
+
   // Verify every single song in songs.js parses with accompaniment, phrases, rangeFit & arbitrary pitch shifts
-  assert.ok(songDb.length >= 102, "Expected full repertoire songDatabase (102 songs)");
+  assert.ok(songDb.length >= 107, "Expected full repertoire songDatabase (107 songs)");
   songDb.forEach(song => {
     const parsed0 = VocalExercises.parseVocalSong(song, { rangeLowMidi: 48, rangeHighMidi: 72, transposeSemitones: 0 });
     assert.ok(parsed0.notes.length > 0, `Song ${song.id} must parse vocal melody notes`);
