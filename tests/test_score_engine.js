@@ -3238,7 +3238,7 @@ const {
   const MusicTheory = window.MusicTheory;
 
   // 38.1 All Repertoire Songs Tagged with Valid Instruments
-  assert.strictEqual(songDatabase.length, 96, "Repertoire must contain 96 songs (80 repertoire + 16 curated Scales)");
+  assert.strictEqual(songDatabase.length, 102, "Repertoire must contain 102 songs (86 repertoire + 16 curated Scales)");
   const validPresetIds = new Set(Object.keys(MusicTheory.INSTRUMENT_PRESETS));
 
   songDatabase.forEach((song, idx) => {
@@ -3506,7 +3506,7 @@ const {
 
   // 42.1 Strict LF Line Endings & Repertoire Size
   assert.strictEqual(songsRaw.includes("\r"), false, "songs.js must use uniform LF line endings with zero CR characters");
-  assert.strictEqual(songDatabase.length, 96, "Repertoire must contain exactly 96 songs (80 repertoire + 16 curated Scales)");
+  assert.strictEqual(songDatabase.length, 102, "Repertoire must contain exactly 102 songs (86 repertoire + 16 curated Scales)");
 
   // 42.2 Unique IDs & Category Balance
   const ids = new Set();
@@ -4313,8 +4313,25 @@ const {
   assert.ok(eduSrc.includes("window.openSongInVocalStudio"), "edu-modes.js must expose window.openSongInVocalStudio handoff");
   assert.ok(tuneSrc.includes("tune-cat-sing") && tuneSrc.includes("tune-action-sing-song"), "tune-test.js must include Sing handoff actions to Vocal Studio");
 
+  // Verify all 6 new romantic/emotional vocal ballads are present and parse cleanly
+  const newBalladIds = [
+    "cant-help-falling-in-love",
+    "unchained-melody",
+    "what-a-wonderful-world",
+    "my-heart-will-go-on",
+    "fly-me-to-the-moon",
+    "yesterday"
+  ];
+  newBalladIds.forEach(bid => {
+    const found = songDb.find(s => s.id === bid);
+    assert.ok(found, `Expected romantic ballad '${bid}' in songDatabase`);
+    const parsed = VocalExercises.parseVocalSong(found, { rangeLowMidi: 48, rangeHighMidi: 72, transposeSemitones: 0 });
+    assert.strictEqual(parsed.phrases.length, 8, `Ballad '${bid}' must group into 8 lyrical phrases`);
+    assert.ok(parsed.accompaniment.length >= 16, `Ballad '${bid}' must include rich piano chord accompaniment`);
+  });
+
   // Verify every single song in songs.js parses with accompaniment, phrases, rangeFit & arbitrary pitch shifts
-  assert.ok(songDb.length >= 80, "Expected full repertoire songDatabase");
+  assert.ok(songDb.length >= 102, "Expected full repertoire songDatabase (102 songs)");
   songDb.forEach(song => {
     const parsed0 = VocalExercises.parseVocalSong(song, { rangeLowMidi: 48, rangeHighMidi: 72, transposeSemitones: 0 });
     assert.ok(parsed0.notes.length > 0, `Song ${song.id} must parse vocal melody notes`);

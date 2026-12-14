@@ -717,6 +717,16 @@
   - [x] **Automated Verification (`vocal-studio/tests/test_expression_and_shift.js`, `tests/test_score_engine.js` Test 50)**:
     - [x] Verified acoustic tone extraction, expressive vs flat-robotic emotion discrimination, OLA pitch-shift frequency accuracy & duration preservation, and multi-track parsing across all 96 repertoire songs — **13/13 Vocal Studio + 26/26 Education + 50/50 Score Engine tests passing (89/89 total)** with zero `../` upward dependencies.
 
+- [x] **Milestone 55: Emotional & Romantic Vocal Ballad Repertoire Expansion (96 → 102 Songs)**
+  - [x] Added 6 full 16-bar romantic & deeply emotional vocal ballads to `songs.js` (with full `rh` melody, `lh` bass, `dyads` chords, fingerings, and syllable-aligned lyrics in uniform LF format):
+    - [x] *Can't Help Falling in Love* (`cant-help-falling-in-love`, 6/8, 68 BPM, Harmonic / Dyads)
+    - [x] *Unchained Melody* (`unchained-melody`, 6/8, 66 BPM, Harmonic / Dyads)
+    - [x] *What a Wonderful World* (`what-a-wonderful-world`, 4/4, 72 BPM, Harmonic / Dyads)
+    - [x] *My Heart Will Go On* (`my-heart-will-go-on`, 4/4, 92 BPM, Extended Scale)
+    - [x] *Fly Me to the Moon* (`fly-me-to-the-moon`, 4/4, 108 BPM, Minor / Modal)
+    - [x] *Yesterday* (`yesterday`, 4/4, 74 BPM, Extended Scale)
+  - [x] Updated repertoire count assertions & added explicit ballad phrase/accompaniment checks in `tests/test_education.js` and `tests/test_score_engine.js` — **89/89 tests passing**.
+
 
 
 
