@@ -329,6 +329,11 @@ function loadSong(song) {
     updateSongInstrumentUI();
   }
   if (typeof updateTransportUI === "function") updateTransportUI();
+
+  const editCustomBtn = document.getElementById("sheetEditCustomSongBtn");
+  if (editCustomBtn) {
+    editCustomBtn.textContent = song && song.isCustom ? "✏️ Edit Custom Song" : "📝 Fork / Edit in ABC";
+  }
 }
 
 function renderSongTheoryDnaBar(song) {
@@ -470,12 +475,22 @@ function renderCatalog(songsToRender) {
       ? window.MusicTheory.getInstrumentParameters(songInstId)
       : { icon: "🎹", shortName: "Piano" };
     const instBadgeHtml = `<span class="card-inst-badge" title="Authentic Instrument: ${songInstParams.name || songInstParams.shortName}">${songInstParams.icon} ${songInstParams.shortName}</span>`;
+    const customBadgeHtml = song.isCustom ? `<span class="card-custom-badge" title="User Custom Song">✨ Custom</span>` : "";
+    const customActionsHtml = song.isCustom
+      ? `<span class="card-custom-actions">
+           <button type="button" class="card-custom-icon-btn" data-action="edit-custom" title="Edit this custom song">✏️</button>
+           <button type="button" class="card-custom-icon-btn card-custom-del-btn" data-action="delete-custom" title="Delete this custom song">🗑️</button>
+         </span>`
+      : "";
 
     card.innerHTML = `
       <div>
         <div class="card-top">
           <span class="card-title">${song.title}</span>
-          <span class="card-badge">${song.category}</span>
+          <div style="display:inline-flex; align-items:center; gap:0.35rem; flex-shrink:0;">
+            ${customBadgeHtml}
+            <span class="card-badge">${song.category}</span>
+          </div>
         </div>
         <div class="card-meta-row">
           <span class="card-range-badge" title="Pitch Range">${compat.range.minPitch || 'C4'} – ${compat.range.maxPitch || 'C4'} (${compat.range.span}k)</span>
@@ -485,12 +500,29 @@ function renderCatalog(songsToRender) {
         <div class="card-preview">Score: ${song.rh.slice(0, 36)}...</div>
       </div>
       <div class="card-action">
-        <span>Staff Notation ✓</span>
+        <div style="display:inline-flex; align-items:center; gap:0.45rem;">
+          <span>Staff Notation ✓</span>
+          ${customActionsHtml}
+        </div>
         ${actionRight}
       </div>
     `;
 
     card.addEventListener("click", (e) => {
+      if (e.target.dataset.action === "edit-custom" || e.target.closest("[data-action='edit-custom']")) {
+        e.stopPropagation();
+        if (window.CustomSongStudio && typeof window.CustomSongStudio.open === "function") {
+          window.CustomSongStudio.open({ song, isEdit: true });
+        }
+        return;
+      }
+      if (e.target.dataset.action === "delete-custom" || e.target.closest("[data-action='delete-custom']")) {
+        e.stopPropagation();
+        if (window.CustomSongStudio && typeof window.CustomSongStudio.deleteCustomSong === "function") {
+          window.CustomSongStudio.deleteCustomSong(song.id);
+        }
+        return;
+      }
       if (e.target.dataset.action === "autofit" || e.target.closest("[data-action='autofit']")) {
         autoFitKeyboardToSong(song);
         loadSong(song);

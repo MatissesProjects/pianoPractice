@@ -5473,3 +5473,430 @@ h1 {
     grid-template-columns: 1fr;
   }
 }
+
+/* ============================================================================
+   CUSTOM SONG STUDIO & ABC NOTATION IMPORTER (Milestone 57)
+   ============================================================================ */
+
+.add-custom-song-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: linear-gradient(135deg, #059669, #10b981);
+  color: #ffffff;
+  border: 1px solid #34d399;
+  border-radius: 8px;
+  padding: 0.32rem 0.72rem;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 2px 10px rgba(16, 185, 129, 0.28);
+  transition: transform 0.14s ease, filter 0.14s ease, box-shadow 0.14s ease;
+}
+
+.add-custom-song-btn:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.42);
+}
+
+.catalog-add-custom-btn {
+  padding: 0.48rem 0.9rem;
+  font-size: 0.82rem;
+}
+
+.card-custom-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  border-radius: 999px;
+  padding: 0.12rem 0.45rem;
+}
+
+.card-custom-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.card-custom-icon-btn {
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.14rem 0.36rem;
+  font-size: 0.74rem;
+  color: var(--text);
+  cursor: pointer;
+  line-height: 1.2;
+}
+
+.card-custom-icon-btn:hover {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.18);
+}
+
+.card-custom-del-btn:hover {
+  border-color: #f87171;
+  background: rgba(239, 68, 68, 0.22);
+}
+
+.cs-studio-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.82);
+  backdrop-filter: blur(5px);
+  z-index: 9500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.cs-studio-dialog {
+  width: min(1220px, 96vw);
+  max-height: 92vh;
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 16px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.cs-studio-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.95rem 1.35rem;
+  border-bottom: 1px solid #1e293b;
+  background: #0b1120;
+}
+
+.cs-studio-tabs-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  padding: 0.65rem 1.35rem;
+  background: #0f172a;
+  border-bottom: 1px solid #1e293b;
+}
+
+.cs-studio-tab-btn {
+  background: #1e293b;
+  color: #94a3b8;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 0.4rem 0.85rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cs-studio-tab-btn.active {
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+  border-color: #38bdf8;
+}
+
+.cs-studio-body {
+  display: grid;
+  grid-template-columns: minmax(380px, 1.05fr) minmax(380px, 1fr);
+  gap: 1rem;
+  padding: 1rem 1.35rem;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.cs-studio-editor-col,
+.cs-studio-preview-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.cs-studio-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+
+.cs-studio-select,
+.cs-studio-input {
+  background: #0b1120;
+  color: #f8fafc;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 0.36rem 0.6rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.cs-studio-abc-textarea {
+  width: 100%;
+  min-height: 220px;
+  resize: vertical;
+  background: #090e1a;
+  color: #e2e8f0;
+  border: 1px solid #334155;
+  border-radius: 10px;
+  padding: 0.75rem 0.85rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+.cs-studio-abc-textarea:focus,
+.cs-studio-small-textarea:focus,
+.cs-studio-input:focus {
+  outline: none;
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.18);
+}
+
+.cs-studio-small-textarea {
+  width: 100%;
+  min-height: 54px;
+  resize: vertical;
+  background: #090e1a;
+  color: #e2e8f0;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 0.45rem 0.6rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  box-sizing: border-box;
+}
+
+.cs-studio-hint {
+  font-size: 0.74rem;
+  color: #94a3b8;
+  margin-top: 0.4rem;
+  line-height: 1.45;
+}
+
+.cs-studio-hint code,
+.cs-manual-field code {
+  background: rgba(56, 189, 248, 0.12);
+  color: #7dd3fc;
+  padding: 0.08rem 0.3rem;
+  border-radius: 4px;
+  font-family: ui-monospace, monospace;
+  font-size: 0.72rem;
+}
+
+.cs-manual-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.cs-manual-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  color: #cbd5e1;
+  font-weight: 700;
+}
+
+.cs-studio-status {
+  padding: 0.55rem 0.8rem;
+  border-radius: 9px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  background: #1e293b;
+  border: 1px solid #334155;
+  color: #cbd5e1;
+}
+
+.cs-studio-status.is-valid {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #6ee7b7;
+}
+
+.cs-studio-status.is-warn {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+
+.cs-studio-status.is-error {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fca5a5;
+}
+
+.cs-studio-meta-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.38rem;
+}
+
+.cs-studio-meta-pill {
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: #e2e8f0;
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 999px;
+  padding: 0.18rem 0.58rem;
+}
+
+.cs-studio-preview-stage {
+  background: #fdf8ee;
+  border: 1px solid #d6cbb5;
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 280px;
+}
+
+.cs-studio-preview-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.5rem 0.8rem;
+  background: #f3ead8;
+  border-bottom: 1px solid #dfd3bc;
+}
+
+.cs-studio-svg-scroll {
+  overflow: auto;
+  padding: 0.5rem;
+  flex: 1;
+  max-height: 390px;
+}
+
+.cs-preview-svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  color: #1e293b;
+}
+
+.cs-saved-section {
+  background: #0b1120;
+  border: 1px solid #1e293b;
+  border-radius: 10px;
+  padding: 0.65rem 0.8rem;
+  margin-top: 0.25rem;
+}
+
+.cs-saved-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #e2e8f0;
+  margin-bottom: 0.5rem;
+}
+
+.cs-saved-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  max-height: 155px;
+  overflow-y: auto;
+}
+
+.cs-studio-empty-saved {
+  font-size: 0.76rem;
+  color: #64748b;
+  text-align: center;
+  padding: 0.65rem;
+}
+
+.cs-saved-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+  background: #0f172a;
+  border: 1px solid #1e293b;
+  border-radius: 8px;
+  padding: 0.42rem 0.6rem;
+}
+
+.cs-saved-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cs-saved-title {
+  font-size: 0.8rem;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cs-saved-meta {
+  font-size: 0.7rem;
+  color: #94a3b8;
+}
+
+.cs-saved-actions {
+  display: flex;
+  gap: 0.3rem;
+  flex-shrink: 0;
+}
+
+.cs-mini-btn {
+  background: #1e293b;
+  color: #e2e8f0;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 0.22rem 0.48rem;
+  font-size: 0.71rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cs-mini-btn:hover {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.16);
+}
+
+.cs-mini-delete:hover {
+  border-color: #f87171;
+  background: rgba(239, 68, 68, 0.2);
+}
+
+.cs-studio-footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.8rem 1.35rem;
+  border-top: 1px solid #1e293b;
+  background: #0b1120;
+}
+
+@media (max-width: 960px) {
+  .cs-studio-body {
+    grid-template-columns: 1fr;
+  }
+  .cs-manual-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

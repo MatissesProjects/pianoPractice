@@ -7,6 +7,9 @@ initSustainPedalControl();
 initChordOctaveFx();
 initReviewModalControls();
 initCatalogAndLayerControls();
+if (typeof initCustomSongStudio === "function") {
+  initCustomSongStudio();
+}
 initPracticeAndTransportControls();
 initRepertoireMetronome();
 renderFilterPills();

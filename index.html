@@ -245,7 +245,10 @@
     <div class="practice-stage">
       <div class="stage-top">
         <div class="dropdown-container">
-          <label class="section-label" for="songDropdown">Select Song or Scale to Practice</label>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; margin-bottom:0.35rem;">
+            <label class="section-label" for="songDropdown" style="margin-bottom:0;">Select Song or Scale to Practice</label>
+            <button type="button" id="openCustomSongModalBtn" class="add-custom-song-btn" title="Add or import a custom song using ABC notation (abcjs compatible) or manual note editor">➕ Add Custom Song</button>
+          </div>
           <select id="songDropdown" class="song-dropdown"></select>
         </div>
 
@@ -513,6 +516,7 @@
           </div>
           <div class="sheet-tools">
             <button class="sheet-btn" id="openReviewBtn" style="display:none; color:#38bdf8; border-color:#0284c7;" title="View performance results for this song">📊 Review Results</button>
+            <button class="sheet-btn" id="sheetEditCustomSongBtn" title="Edit this custom song or fork the current piece into ABC notation">📝 Fork / Edit in ABC</button>
             <button class="sheet-btn" id="paperThemeBtn">🎨 Paper Theme: Vintage</button>
           </div>
         </div>
@@ -1677,6 +1681,7 @@
       <div class="catalog-header">
         <div style="display:flex; flex-wrap:wrap; gap:0.75rem; align-items:center; width:100%; margin-bottom:0.75rem;">
           <input type="text" id="catalogSearch" class="search-box" style="flex:1; min-width:240px; margin-bottom:0;" placeholder="Search by song name or style...">
+          <button type="button" id="catalogAddCustomSongBtn" class="add-custom-song-btn catalog-add-custom-btn" title="Create or import a custom song from ABC notation">➕ Add Custom Song (ABC)</button>
           <div class="keyboard-filter-controls" style="display:inline-flex; align-items:center; gap:0.6rem; background:var(--bg-card); padding:0.35rem 0.75rem; border:1px solid var(--border); border-radius:8px;">
             <label class="layer-toggle" style="margin:0; font-size:0.8rem; cursor:pointer;" title="Filter song database to pieces that fit the current keyboard size">
               <input type="checkbox" id="catalogKbFilterToggle">
@@ -1861,6 +1866,167 @@
         </div>
       </div>
     </div>
+
+    <!-- CUSTOM SONG STUDIO & ABC NOTATION IMPORTER MODAL (Milestone 57) -->
+    <div class="cs-studio-backdrop" id="customSongModal" role="dialog" aria-modal="true" aria-labelledby="csStudioModalTitle" style="display:none;">
+      <div class="cs-studio-dialog">
+        <div class="cs-studio-header">
+          <div style="display:flex; align-items:center; gap:0.75rem;">
+            <span style="font-size:1.45rem;">🎼</span>
+            <div>
+              <h3 id="csStudioModalTitle" style="margin:0; font-size:1.15rem; font-weight:800; color:#f8fafc;">Add Custom Song (ABC Notation &amp; Manual Studio)</h3>
+              <p style="margin:0; font-size:0.78rem; color:#94a3b8;">Paste ABC 2.1 notation (abcjs-editor compatible) with chords &amp; lyrics, preview live sheet music, and practice immediately.</p>
+            </div>
+          </div>
+          <button type="button" id="csStudioCloseBtn" class="range-shift-btn" style="color:#94a3b8; padding:0.35rem 0.65rem; font-size:1.05rem;" aria-label="Close Custom Song Studio">✕</button>
+        </div>
+
+        <div class="cs-studio-tabs-bar">
+          <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+            <button type="button" class="cs-studio-tab-btn active" data-tab="abc">📝 ABC Notation (abcjs Compatible)</button>
+            <button type="button" class="cs-studio-tab-btn" data-tab="manual">🎹 Manual Note / Token Editor</button>
+          </div>
+          <div style="display:flex; gap:0.45rem; align-items:center; flex-wrap:wrap;">
+            <input type="file" id="csStudioFileInput" accept=".abc,.txt,.json" style="display:none;">
+            <button type="button" id="csStudioImportFileBtn" class="range-shift-btn" style="font-size:0.76rem; padding:0.3rem 0.6rem;" title="Import a .abc file or exported .json custom song pack">📂 Import .abc / .json</button>
+            <button type="button" id="csStudioExportJsonBtn" class="range-shift-btn" style="font-size:0.76rem; padding:0.3rem 0.6rem;" title="Export all your saved custom songs as a backup JSON file">⬇ Export All JSON</button>
+          </div>
+        </div>
+
+        <div class="cs-studio-body">
+          <!-- LEFT COLUMN: Editor Pane -->
+          <div class="cs-studio-editor-col">
+            <!-- ABC TAB -->
+            <div id="csStudioAbcPane">
+              <div class="cs-studio-toolbar">
+                <select id="csStudioSampleSelect" class="midi-select cs-studio-select" aria-label="Load Sample ABC Preset">
+                  <option value="">✨ Load Sample ABC...</option>
+                </select>
+                <select id="csStudioInstrumentSelect" class="midi-select cs-studio-select" aria-label="Instrument Sound" title="Synthesizer instrument for this custom song">
+                  <option value="auto" selected>✨ Auto Instrument</option>
+                  <option value="grand_piano">🎹 Grand Piano</option>
+                  <option value="electric_piano">⚡ Electric Piano</option>
+                  <option value="harpsichord">🎼 Harpsichord</option>
+                  <option value="church_organ">⛪ Church Organ</option>
+                  <option value="rock_organ">🎸 Rock Organ</option>
+                  <option value="celesta">✨ Celesta</option>
+                  <option value="acoustic_guitar">🪕 Acoustic Guitar</option>
+                  <option value="chiptune">👾 Chiptune</option>
+                  <option value="strings_synth">🎻 Strings</option>
+                  <option value="vibraphone">🎷 Vibraphone</option>
+                  <option value="honky_tonk">🍺 Honky-Tonk</option>
+                </select>
+                <select id="csStudioBassStyleSelect" class="midi-select cs-studio-select" aria-label="Left Hand Chord Generation" title="How to voice ABC chord symbols in the Left Hand">
+                  <option value="chords" selected>🎹 LH: Full Chord Voicings</option>
+                  <option value="roots">🎵 LH: Bass Roots Only</option>
+                </select>
+                <input type="text" id="csStudioCategoryInput" class="cs-studio-input" value="Custom Songs" placeholder="Category" style="width:126px;" aria-label="Song Category">
+                <button type="button" id="csStudioClearBtn" class="range-shift-btn" style="font-size:0.74rem; padding:0.3rem 0.55rem;" title="Clear editor">🧹 Clear</button>
+              </div>
+
+              <textarea id="csStudioAbcInput" class="cs-studio-abc-textarea" spellcheck="false" placeholder="Paste your ABC notation here (e.g. from abcjs-editor):&#10;&#10;X:1&#10;T:My Custom Song&#10;M:4/4&#10;L:1/16&#10;Q:1/4=94&#10;K:Am&#10;&quot;Am7&quot;A A z A A z A G E2 G2 A4 |&#10;w:Hel-lo world, let's play a tune,"></textarea>
+
+              <div class="cs-studio-hint">
+                💡 Supports <code>X: T: M: L: Q: K: V: w:</code>, inline chords (<code>"Am7"</code>, <code>"Dm7/A"</code>), 16th/8th/dotted notes, rests (<code>z</code>), ties (<code>-</code>), triplets (<code>(3</code>), multi-voice <code>V:1</code>/<code>V:2</code>, and synced lyrics!
+              </div>
+            </div>
+
+            <!-- MANUAL TAB -->
+            <div id="csStudioManualPane" style="display:none;">
+              <div class="cs-manual-grid">
+                <label class="cs-manual-field">
+                  <span>Title</span>
+                  <input type="text" id="csManualTitle" class="cs-studio-input" placeholder="My Custom Song">
+                </label>
+                <label class="cs-manual-field">
+                  <span>Category</span>
+                  <input type="text" id="csManualCategory" class="cs-studio-input" value="Custom Songs">
+                </label>
+                <label class="cs-manual-field">
+                  <span>Tempo (BPM)</span>
+                  <input type="number" id="csManualTempo" class="cs-studio-input" min="30" max="240" value="100">
+                </label>
+                <label class="cs-manual-field">
+                  <span>Time Signature</span>
+                  <input type="text" id="csManualTimeSig" class="cs-studio-input" value="4/4" placeholder="4/4">
+                </label>
+                <label class="cs-manual-field">
+                  <span>Instrument</span>
+                  <select id="csManualInstrument" class="midi-select cs-studio-select" style="width:100%;">
+                    <option value="grand_piano">🎹 Grand Piano</option>
+                    <option value="electric_piano">⚡ Electric Piano</option>
+                    <option value="harpsichord">🎼 Harpsichord</option>
+                    <option value="church_organ">⛪ Church Organ</option>
+                    <option value="rock_organ">🎸 Rock Organ</option>
+                    <option value="celesta">✨ Celesta</option>
+                    <option value="acoustic_guitar">🪕 Acoustic Guitar</option>
+                    <option value="chiptune">👾 Chiptune</option>
+                    <option value="strings_synth">🎻 Strings</option>
+                    <option value="vibraphone">🎷 Vibraphone</option>
+                    <option value="honky_tonk">🍺 Honky-Tonk</option>
+                  </select>
+                </label>
+                <div class="cs-manual-field" style="justify-content:flex-end;">
+                  <button type="button" id="csManualToAbcBtn" class="range-shift-btn" style="font-size:0.76rem; padding:0.4rem 0.65rem;">🔄 Convert to ABC Tab</button>
+                </div>
+              </div>
+
+              <label class="cs-manual-field" style="margin-top:0.55rem;">
+                <span>Right Hand Melody (<code>Pitch:Beats</code>, measures separated by <code>|</code>, rests <code>-:0.5</code>)</span>
+                <textarea id="csManualRh" class="cs-studio-small-textarea" spellcheck="false" placeholder="C4:1 D4:1 E4:1 F4:1 | G4:2 E4:2"></textarea>
+              </label>
+              <label class="cs-manual-field" style="margin-top:0.45rem;">
+                <span>Left Hand Bass / Chords (optional — auto-generated if left blank)</span>
+                <textarea id="csManualLh" class="cs-studio-small-textarea" spellcheck="false" placeholder="C3:4 | C3:4"></textarea>
+              </label>
+              <label class="cs-manual-field" style="margin-top:0.45rem;">
+                <span>Harmonies / Dyads (optional — auto-generated if left blank)</span>
+                <textarea id="csManualDyads" class="cs-studio-small-textarea" spellcheck="false" placeholder="C4+E4:1 D4+F4:1 ..."></textarea>
+              </label>
+              <label class="cs-manual-field" style="margin-top:0.45rem;">
+                <span>Lyrics (optional — 1 syllable per RH token, <code>_</code> for rests/blank, <code>|</code> per bar)</span>
+                <input type="text" id="csManualLyrics" class="cs-studio-input" placeholder="La la la la | la la">
+              </label>
+              <label class="cs-manual-field" style="margin-top:0.45rem;">
+                <span>Practice Tip / Notes</span>
+                <input type="text" id="csManualTip" class="cs-studio-input" placeholder="Custom practice notes...">
+              </label>
+            </div>
+
+            <!-- Saved Custom Songs Manager -->
+            <div class="cs-saved-section">
+              <div class="cs-saved-header">
+                <span>📚 My Saved Custom Songs (<strong id="csStudioSavedCount">0</strong>)</span>
+                <span style="font-size:0.72rem; color:#64748b;">Stored locally in your browser &amp; synced to Repertoire, Vocal Studio &amp; Tune Test</span>
+              </div>
+              <div id="csStudioSavedList" class="cs-saved-list"></div>
+            </div>
+          </div>
+
+          <!-- RIGHT COLUMN: Live Sheet Music Preview & Diagnostics -->
+          <div class="cs-studio-preview-col">
+            <div id="csStudioStatusBanner" class="cs-studio-status">
+              Paste or write ABC notation to see instant live sheet music preview.
+            </div>
+            <div id="csStudioMetaPills" class="cs-studio-meta-pills"></div>
+            <div class="cs-studio-preview-stage">
+              <div class="cs-studio-preview-toolbar">
+                <span style="font-size:0.76rem; font-weight:700; color:#475569;">🎼 Live Sheet Music Preview</span>
+                <button type="button" id="csStudioPreviewPlayBtn" class="play-btn" style="padding:0.3rem 0.75rem; font-size:0.78rem;" disabled>▶ Audition Preview</button>
+              </div>
+              <div class="cs-studio-svg-scroll">
+                <svg id="csStudioPreviewSvg" class="score-svg cs-preview-svg" width="760" height="240"></svg>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="cs-studio-footer">
+          <button type="button" id="csStudioCancelBtn" class="range-shift-btn" style="padding:0.45rem 0.9rem;">Cancel</button>
+          <button type="button" id="csStudioSaveBtn" class="play-btn" style="background:#10b981; border-color:#34d399; padding:0.5rem 1.25rem;" disabled>💾 Save &amp; Practice Song</button>
+        </div>
+      </div>
+    </div>
   </div> <!-- end container -->
 
   <!-- External theory and songs files -->
@@ -1874,6 +2040,7 @@
   <script src="js/score-renderer.js"></script>
   <script src="js/playback-practice.js"></script>
   <script src="js/catalog.js"></script>
+  <script src="js/custom-songs.js"></script>
   <script src="js/edu-modes.js"></script>
   <script src="js/games/arcade-engine.js"></script>
   <script src="js/games/connect4.js"></script>

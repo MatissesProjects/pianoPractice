@@ -642,7 +642,7 @@
 
     const getBounds = () => M.VocalBounds.resolveBoundsConfig(settings.tierId, settings.customBounds);
     const holdLock = new M.VocalBounds.HoldLockTracker(getBounds());
-    const songCatalog = M.VocalExercises.mergeVocalSongCatalog(options.songs);
+    let songCatalog = M.VocalExercises.mergeVocalSongCatalog(options.songs);
 
     containerElement.innerHTML = buildMarkup();
     const rootEl = containerElement.querySelector(".vocal-studio-root");
@@ -2042,6 +2042,11 @@
         updateTierUI();
       },
       selectSong: (songId, opts = { openSongsTab: true }) => selectSongById(songId, opts),
+      refreshSongs: (newSongs) => {
+        songCatalog = M.VocalExercises.mergeVocalSongCatalog(newSongs);
+        populateSongDropdown();
+        rebuildParsedSong();
+      },
       setPitchShift: (semitones) => setManualPitchShift(semitones),
       getState: () => ({ ...state, settings: { ...settings }, bounds: getBounds() }),
       unmount: () => {

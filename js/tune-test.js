@@ -1453,6 +1453,12 @@
     ingestVocalTelemetry,
     checkQuietAutoReset,
     renderTuneCatalog,
+    refreshSongs: () => {
+      populateTuneCatalogCategories();
+      renderTuneCatalog();
+      populateRecallCategories();
+      populateRecallSongDropdown();
+    },
     openSongInRepertoire,
     getState: () => ({
       ...state,
