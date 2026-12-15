@@ -179,8 +179,43 @@ function renderSheetMusicScore() {
       const totalMeasureBeats = Math.max(measureBeats, maxItemBeat || 1);
       const availableInnerX = availableMeasureWidth - 56;
 
-      // Harmonic Roman Numeral Analysis on Beat 0 of Measure
-      if ((showRH || showDyads) && mObj.length > 0) {
+      // Explicit ABC/Custom Chord Symbols at Exact Beat Positions, or Automatic Beat-0 Roman Numeral Analysis
+      const explicitMeasureChords = (currentSong && Array.isArray(currentSong.chordEvents))
+        ? currentSong.chordEvents.filter(ce => ce && ce.measure === globalMeasureNum && ce.symbol)
+        : [];
+
+      if ((showRH || showDyads) && explicitMeasureChords.length > 0) {
+        explicitMeasureChords.forEach(ce => {
+          const frac = Math.max(0, Math.min(1, (ce.startBeat || 0) / totalMeasureBeats));
+          const chX = measureStartX + 12 + frac * availableInnerX;
+          const badgeGroup = document.createElementNS("http://www.w3.org/2000/svg", "g");
+          badgeGroup.setAttribute("class", "harmonic-badge-group chord-symbol-badge");
+
+          const textWidth = ce.symbol.length * 6.2 + 10;
+          const badgeBg = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+          badgeBg.setAttribute("x", Math.max(measureStartX + 4, chX - 4));
+          badgeBg.setAttribute("y", startY - 22);
+          badgeBg.setAttribute("width", Math.max(28, textWidth));
+          badgeBg.setAttribute("height", "15");
+          badgeBg.setAttribute("rx", "4");
+          badgeBg.setAttribute("fill", "rgba(245, 158, 11, 0.16)");
+          badgeBg.setAttribute("stroke", "rgba(251, 191, 36, 0.55)");
+          badgeBg.setAttribute("stroke-width", "0.9");
+
+          const badgeText = document.createElementNS("http://www.w3.org/2000/svg", "text");
+          badgeText.setAttribute("x", Math.max(measureStartX + 9, chX + 1));
+          badgeText.setAttribute("y", startY - 11);
+          badgeText.setAttribute("font-family", "system-ui, -apple-system, sans-serif");
+          badgeText.setAttribute("font-size", "10");
+          badgeText.setAttribute("font-weight", "800");
+          badgeText.setAttribute("fill", "#fbbf24");
+          badgeText.textContent = ce.symbol;
+
+          badgeGroup.appendChild(badgeBg);
+          badgeGroup.appendChild(badgeText);
+          svg.appendChild(badgeGroup);
+        });
+      } else if ((showRH || showDyads) && mObj.length > 0) {
         const firstItem = mObj[0];
         const chordPitches = [];
         if (firstItem.dyad && firstItem.dyad.pitch && firstItem.dyad.pitch !== "-") {
@@ -623,6 +658,43 @@ function renderNoteheadOnly(group, pitchStr, beats, cx, bottomStaffY, refDiatoni
         dot.setAttribute("class", "rest-rect");
         group.appendChild(dot);
       }
+    } else if (beats <= 0.30) {
+      // Sixteenth Rest: authentic double-hook vector glyph
+      const stemPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      const d = `M ${cx + 3.2} ${cy - 9} L ${cx - 3.0} ${cy + 10.5} L ${cx - 1.2} ${cy + 10.5} L ${cx + 4.4} ${cy - 8.5} Z`;
+      stemPath.setAttribute("d", d);
+      stemPath.setAttribute("class", "rest-glyph rest-sixteenth");
+      group.appendChild(stemPath);
+
+      const dot1 = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      dot1.setAttribute("cx", cx - 1.5);
+      dot1.setAttribute("cy", cy - 6.5);
+      dot1.setAttribute("r", "2.3");
+      dot1.setAttribute("class", "rest-rect rest-sixteenth");
+      group.appendChild(dot1);
+
+      const hook1 = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      hook1.setAttribute("d", `M ${cx - 1.2} ${cy - 4.8} Q ${cx + 1.5} ${cy - 4.5} ${cx + 3.2} ${cy - 7.8}`);
+      hook1.setAttribute("fill", "none");
+      hook1.setAttribute("stroke", "currentColor");
+      hook1.setAttribute("stroke-width", "1.5");
+      hook1.setAttribute("class", "rest-sixteenth");
+      group.appendChild(hook1);
+
+      const dot2 = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      dot2.setAttribute("cx", cx - 3.3);
+      dot2.setAttribute("cy", cy - 0.5);
+      dot2.setAttribute("r", "2.3");
+      dot2.setAttribute("class", "rest-rect rest-sixteenth");
+      group.appendChild(dot2);
+
+      const hook2 = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      hook2.setAttribute("d", `M ${cx - 3.0} ${cy + 1.2} Q ${cx - 0.2} ${cy + 1.5} ${cx + 1.6} ${cy - 1.8}`);
+      hook2.setAttribute("fill", "none");
+      hook2.setAttribute("stroke", "currentColor");
+      hook2.setAttribute("stroke-width", "1.5");
+      hook2.setAttribute("class", "rest-sixteenth");
+      group.appendChild(hook2);
     } else {
       // Eighth Rest: standard vector path
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
@@ -1422,4 +1494,169 @@ function initReviewModalControls() {
       closeSongReviewModal();
     }
   });
+}
+
+/**
+ * Renders a self-contained multi-system SVG preview of any song (used in Custom Song Studio).
+ */
+function renderSongPreviewSvg(targetSvg, song, options = {}) {
+  if (!targetSvg || !song) return;
+  targetSvg.innerHTML = "";
+
+  const showLH = options.showLH !== false && Boolean(song.lh && song.lh.trim());
+  const showLyrics = options.showLyrics !== false && Boolean(song.lyrics && song.lyrics.trim());
+  const model = buildScoreModel(song, true, showLH, false, "song", "song");
+  const measures = model.measures || [];
+  if (measures.length === 0) return;
+
+  const measuresPerSystem = 2;
+  const scoreWidth = 760;
+  const leftMargin = 66;
+  const rightMargin = 20;
+  const availableMeasureWidth = (scoreWidth - leftMargin - rightMargin) / measuresPerSystem;
+  const staffLineSpacing = 9;
+  const systemHeight = showLH ? (showLyrics ? 236 : 210) : (showLyrics ? 142 : 118);
+  const numSystems = Math.ceil(measures.length / measuresPerSystem);
+  const totalHeight = numSystems * systemHeight + 36;
+
+  targetSvg.setAttribute("viewBox", `0 0 ${scoreWidth} ${totalHeight}`);
+  targetSvg.setAttribute("width", scoreWidth);
+  targetSvg.setAttribute("height", totalHeight);
+
+  let measureBeats = 4;
+  if (song.timeSig) {
+    const [n, d] = song.timeSig.split("/").map(Number);
+    if (n && d) measureBeats = n * (4 / d);
+  }
+
+  for (let s = 0; s < numSystems; s++) {
+    const systemTopY = 24 + s * systemHeight;
+    const trebleTopY = systemTopY + 12;
+    const trebleBottomY = trebleTopY + 4 * staffLineSpacing;
+    const bassTopY = showLH ? (trebleBottomY + (showLyrics ? 74 : 52)) : 0;
+    const bassBottomY = bassTopY + 4 * staffLineSpacing;
+
+    const drawLines = (topY) => {
+      for (let l = 0; l < 5; l++) {
+        const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        line.setAttribute("x1", leftMargin - 42);
+        line.setAttribute("y1", topY + l * staffLineSpacing);
+        line.setAttribute("x2", scoreWidth - rightMargin);
+        line.setAttribute("y2", topY + l * staffLineSpacing);
+        line.setAttribute("class", "staff-line");
+        targetSvg.appendChild(line);
+      }
+    };
+    drawLines(trebleTopY);
+    if (showLH) drawLines(bassTopY);
+
+    const tClef = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    tClef.setAttribute("x", leftMargin - 38);
+    tClef.setAttribute("y", trebleBottomY - 3);
+    tClef.setAttribute("font-size", "38");
+    tClef.setAttribute("class", "clef-text");
+    tClef.textContent = "𝄞";
+    targetSvg.appendChild(tClef);
+
+    if (showLH) {
+      const bClef = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      bClef.setAttribute("x", leftMargin - 36);
+      bClef.setAttribute("y", bassTopY + 24);
+      bClef.setAttribute("font-size", "30");
+      bClef.setAttribute("class", "clef-text");
+      bClef.textContent = "𝄢";
+      targetSvg.appendChild(bClef);
+    }
+
+    if (s === 0) {
+      const ts = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      ts.setAttribute("x", leftMargin + 4);
+      ts.setAttribute("y", trebleTopY + 22);
+      ts.setAttribute("class", "time-sig-text");
+      ts.textContent = song.timeSig || "4/4";
+      targetSvg.appendChild(ts);
+    }
+
+    const startY = trebleTopY;
+    const endY = showLH ? bassBottomY : trebleBottomY;
+    const initBar = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    initBar.setAttribute("x1", leftMargin - 42);
+    initBar.setAttribute("y1", startY);
+    initBar.setAttribute("x2", leftMargin - 42);
+    initBar.setAttribute("y2", endY);
+    initBar.setAttribute("class", "bar-line");
+    targetSvg.appendChild(initBar);
+
+    const sysMeasures = measures.slice(s * measuresPerSystem, (s + 1) * measuresPerSystem);
+    sysMeasures.forEach((mObj, mInRowIdx) => {
+      const mStartX = leftMargin + 22 + mInRowIdx * availableMeasureWidth;
+      const mEndX = mStartX + availableMeasureWidth - 20;
+      const globalM = s * measuresPerSystem + mInRowIdx + 1;
+      const innerX = availableMeasureWidth - 44;
+
+      const mNum = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      mNum.setAttribute("x", mStartX - 4);
+      mNum.setAttribute("y", startY - 6);
+      mNum.setAttribute("class", "measure-number");
+      mNum.textContent = String(globalM);
+      targetSvg.appendChild(mNum);
+
+      const barLine = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      barLine.setAttribute("x1", mEndX);
+      barLine.setAttribute("y1", startY);
+      barLine.setAttribute("x2", mEndX);
+      barLine.setAttribute("y2", endY);
+      barLine.setAttribute("class", "bar-line");
+      targetSvg.appendChild(barLine);
+
+      const maxB = mObj.reduce((acc, it) => Math.max(acc, (it.startBeat || 0) + (it.beats || 1)), 0);
+      const totalB = Math.max(measureBeats, maxB || 1);
+
+      if (Array.isArray(song.chordEvents)) {
+        song.chordEvents.filter(ce => ce.measure === globalM && ce.symbol).forEach(ce => {
+          const frac = Math.max(0, Math.min(1, (ce.startBeat || 0) / totalB));
+          const chX = mStartX + 12 + frac * innerX;
+          const lbl = document.createElementNS("http://www.w3.org/2000/svg", "text");
+          lbl.setAttribute("x", Math.max(mStartX + 8, chX));
+          lbl.setAttribute("y", startY - 9);
+          lbl.setAttribute("font-family", "system-ui, -apple-system, sans-serif");
+          lbl.setAttribute("font-size", "10");
+          lbl.setAttribute("font-weight", "800");
+          lbl.setAttribute("fill", "#d97706");
+          lbl.textContent = ce.symbol;
+          targetSvg.appendChild(lbl);
+        });
+      }
+
+      mObj.forEach((item, idx) => {
+        const bVal = typeof item.startBeat === "number" ? item.startBeat : (idx * (totalB / Math.max(1, mObj.length)));
+        const cx = mStartX + 14 + Math.max(0, Math.min(1, bVal / totalB)) * innerX;
+        const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+        g.setAttribute("class", "note-group");
+
+        if (item.rh && item.rh.pitch) {
+          item.rh.pitch.split("+").forEach(p => {
+            renderNoteheadOnly(g, p, item.rh.beats, cx, trebleBottomY, 2);
+          });
+        }
+        if (showLH && item.lh && item.lh.pitch) {
+          item.lh.pitch.split("+").forEach(p => {
+            renderNoteheadOnly(g, p, item.lh.beats, cx, bassBottomY, -10);
+          });
+        }
+        if (showLyrics && item.lyric) {
+          const lt = document.createElementNS("http://www.w3.org/2000/svg", "text");
+          lt.setAttribute("x", cx);
+          lt.setAttribute("y", trebleBottomY + 26);
+          lt.setAttribute("text-anchor", "middle");
+          lt.setAttribute("font-family", "Georgia, serif");
+          lt.setAttribute("font-size", "9.5");
+          lt.setAttribute("fill", "#1e293b");
+          lt.textContent = item.lyric;
+          g.appendChild(lt);
+        }
+        targetSvg.appendChild(g);
+      });
+    });
+  }
 }

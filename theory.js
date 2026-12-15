@@ -5923,6 +5923,1360 @@
     return results.slice(0, limit);
   }
 
+  // ==========================================
+  // CUSTOM SONGS & ABC 2.1 NOTATION ENGINE (Milestone 57)
+  // ==========================================
+
+  const ABC_MAJOR_FIFTHS = {
+    "C": 0, "G": 1, "D": 2, "A": 3, "E": 4, "B": 5, "F#": 6, "C#": 7,
+    "F": -1, "Bb": -2, "Eb": -3, "Ab": -4, "Db": -5, "Gb": -6, "Cb": -7
+  };
+  const ABC_SHARP_ORDER = ["F", "C", "G", "D", "A", "E", "B"];
+  const ABC_FLAT_ORDER = ["B", "E", "A", "D", "G", "C", "F"];
+  const ABC_VALID_DURATIONS = [4, 3, 2, 1.5, 1, 0.75, 0.5, 0.34, 0.33, 0.25];
+
+  const ABC_SAMPLE_PRESETS = [
+    {
+      id: "abc-sample-twinkle",
+      label: "Twinkle Twinkle (Simple 4/4 + Chords & Lyrics)",
+      abc: [
+        "X:1",
+        "T:Twinkle Twinkle Little Star",
+        "M:4/4",
+        "L:1/4",
+        "Q:1/4=108",
+        "K:C",
+        "\"C\"C C G G | \"F\"A A \"C\"G2 |",
+        "w:Twin-kle twin-kle lit-tle star,",
+        "\"F\"F F \"C\"E E | \"G7\"D D \"C\"C2 |]",
+        "w:how I won-der what you are."
+      ].join("\n")
+    },
+    {
+      id: "abc-sample-minor-groove",
+      label: "A Minor Syncopated Hook (16th Notes + Slash Chords)",
+      abc: [
+        "X:1",
+        "T:Midnight Minor Groove",
+        "M:4/4",
+        "L:1/16",
+        "Q:1/4=94",
+        "K:Am",
+        "\"Am7\"A A z A A z A G E2 G2 A4 |",
+        "w:Step-ping through the mid-night groove,",
+        "\"Dm7/A\"c c c2 A2 G2 \"Am7\"E2 G2 A4 |",
+        "w:Ev-ery chord be-gins to move.",
+        "\"Am7\"A2 A2 c2 A2 G2 E2 A4 |",
+        "w:Keep the rhythm sharp and clean,",
+        "\"Dm7/A\"c c c A G3 E \"Am7\"G2 A2 A4 |]",
+        "w:Play the bright-est hook you've ev-er seen."
+      ].join("\n")
+    },
+    {
+      id: "abc-sample-waltz",
+      label: "Celtic Waltz in G Major (3/4 + F# Key Sig)",
+      abc: [
+        "X:1",
+        "T:Evening Waltz in G",
+        "M:3/4",
+        "L:1/4",
+        "Q:1/4=112",
+        "K:G",
+        "\"G\"G B d | \"C\"e2 d | \"D7\"c A F | \"G\"G3 |",
+        "\"Em\"B2 G | \"Am\"c2 A | \"D7\"F A c | \"G\"B3 |]"
+      ].join("\n")
+    }
+  ];
+
+  function _resolveAbcKeySignature(keyFieldRaw) {
+    const raw = String(keyFieldRaw || "C").trim();
+    if (!raw || /^none$/i.test(raw)) {
+      return { label: "C", root: "C", mode: "major", accidentals: {}, clef: "treble", octaveShift: 0, preferFlats: false };
+    }
+    let clef = "treble";
+    let octaveShift = 0;
+    const clefMatch = raw.match(/\bclef\s*=\s*([a-zA-Z0-9+-]+)/i);
+    if (clefMatch) {
+      const cv = clefMatch[1].toLowerCase();
+      if (cv.startsWith("bass")) clef = "bass";
+      if (cv.includes("-8")) octaveShift -= 1;
+      else if (cv.includes("+8")) octaveShift += 1;
+    }
+    const octMatch = raw.match(/\boctave\s*=\s*(-?\d+)/i);
+    if (octMatch) {
+      octaveShift += parseInt(octMatch[1], 10) || 0;
+    }
+
+    const head = raw.split(/\s+/)[0];
+    const m = head.match(/^([A-Ga-g])([#b]?)(.*)$/);
+    if (!m) {
+      return { label: "C", root: "C", mode: "major", accidentals: {}, clef, octaveShift, preferFlats: false };
+    }
+    const rootLetter = m[1].toUpperCase();
+    const rootAcc = m[2] || "";
+    const root = rootLetter + rootAcc;
+    const modeRaw = (m[3] || "").toLowerCase();
+
+    let mode = "major";
+    let modeOffset = 0;
+    if (modeRaw === "m" || modeRaw.startsWith("min") || modeRaw.startsWith("aeo")) {
+      mode = "minor";
+      modeOffset = -3;
+    } else if (modeRaw.startsWith("dor")) {
+      mode = "dorian";
+      modeOffset = -2;
+    } else if (modeRaw.startsWith("phr")) {
+      mode = "phrygian";
+      modeOffset = -4;
+    } else if (modeRaw.startsWith("lyd")) {
+      mode = "lydian";
+      modeOffset = 1;
+    } else if (modeRaw.startsWith("mix")) {
+      mode = "mixolydian";
+      modeOffset = -1;
+    } else if (modeRaw.startsWith("loc")) {
+      mode = "locrian";
+      modeOffset = -5;
+    }
+
+    const baseFifths = ABC_MAJOR_FIFTHS[root] !== undefined ? ABC_MAJOR_FIFTHS[root] : 0;
+    let fifths = baseFifths + modeOffset;
+    if (fifths > 7) fifths -= 12;
+    if (fifths < -7) fifths += 12;
+
+    const accidentals = {};
+    if (fifths > 0) {
+      for (let i = 0; i < Math.min(7, fifths); i++) {
+        accidentals[ABC_SHARP_ORDER[i]] = 1;
+      }
+    } else if (fifths < 0) {
+      for (let i = 0; i < Math.min(7, -fifths); i++) {
+        accidentals[ABC_FLAT_ORDER[i]] = -1;
+      }
+    }
+
+    const label = mode === "minor" ? `${root}m` : (mode === "major" ? root : `${root} ${mode}`);
+    return { label, root, mode, accidentals, clef, octaveShift, preferFlats: fifths < 0 };
+  }
+
+  function _normalizePlayableMidi(midi, minMidi = 36, maxMidi = 84) {
+    let val = midi;
+    while (val < minMidi) val += 12;
+    while (val > maxMidi) val -= 12;
+    return val;
+  }
+
+  function _spellCleanPitch(midi, preferFlats = false) {
+    const safeMidi = _normalizePlayableMidi(midi, 36, 84);
+    return midiToPitch(safeMidi, preferFlats);
+  }
+
+  /**
+   * Parses a standard chord symbol (e.g. "Am7", "Dm7/A", "Cmaj7", "F#m", "Bb/D")
+   * into playable bass-clef piano pitches avoiding minor-2nd clashes.
+   */
+  function parseChordSymbolToPitches(symbolRaw, options = {}) {
+    if (typeof symbolRaw !== "string") return null;
+    const cleaned = symbolRaw.trim().replace(/^[|\s]+|[|\s]+$/g, "");
+    if (!cleaned || /^N\.?C\.?$/i.test(cleaned)) return null;
+
+    // Ignore non-chord ABC annotations (^above, _below, <left, >right, @x,y)
+    if (/^[\^_<>@]/.test(cleaned)) return null;
+
+    const slashParts = cleaned.split("/");
+    const mainPart = slashParts[0].trim();
+    const bassPart = slashParts.length > 1 ? slashParts[1].trim() : null;
+
+    const rootMatch = mainPart.match(/^([A-G])([#b♯♭]?)(.*)$/);
+    if (!rootMatch) return null;
+
+    const rootLetter = rootMatch[1];
+    const rootAcc = rootMatch[2].replace("♯", "#").replace("♭", "b");
+    const rootName = rootLetter + rootAcc;
+    const rootSemi = NOTE_OFFSETS[rootName];
+    if (rootSemi === undefined) return null;
+
+    const qual = (rootMatch[3] || "").trim();
+    const isMaj7 = /^(maj|Δ)/i.test(qual) || /^M(7|9|11|13)/.test(qual) || /maj7/i.test(qual);
+    const isMin = !isMaj7 && (/^(m(?!aj)|min|-)/.test(qual) || /^min/i.test(qual));
+    const preferFlats = rootAcc === "b"
+      || ["F", "Bb", "Eb", "Ab", "Db", "Gb"].includes(rootName)
+      || (isMin && ["C", "D", "G"].includes(rootName));
+
+    let intervals = [0, 4, 7]; // Major triad default
+    const isDim = /^(dim|o|°)/i.test(qual);
+    const isAug = /^(aug|\+)/i.test(qual);
+    const isSus2 = /sus2/i.test(qual);
+    const isSus4 = /sus4|sus(?!2)/i.test(qual);
+    const isPower5 = qual === "5";
+    const has7 = /7|9|11|13/.test(qual) && !/add9/i.test(qual);
+    const has6 = /(?:^|m|min)6(?!\/)/.test(qual);
+    const hasFlat5 = /b5|-5/.test(qual);
+
+    if (isPower5) {
+      intervals = [0, 7];
+    } else if (isDim) {
+      intervals = /7/.test(qual) ? [0, 3, 6, 9] : [0, 3, 6];
+    } else if (isAug) {
+      intervals = has7 ? [0, 4, 8, 10] : [0, 4, 8];
+    } else if (isSus2) {
+      intervals = has7 ? [0, 2, 7, 10] : [0, 2, 7];
+    } else if (isSus4) {
+      intervals = has7 ? [0, 5, 7, 10] : [0, 5, 7];
+    } else if (isMin) {
+      const fifth = hasFlat5 ? 6 : 7;
+      if (isMaj7 || /maj7/i.test(qual)) intervals = [0, 3, fifth, 11];
+      else if (has7) intervals = [0, 3, fifth, 10];
+      else if (has6) intervals = [0, 3, fifth, 9];
+      else intervals = [0, 3, fifth];
+    } else {
+      const fifth = hasFlat5 ? 6 : 7;
+      if (isMaj7) intervals = [0, 4, fifth, 11];
+      else if (has7) intervals = [0, 4, fifth, 10];
+      else if (has6) intervals = [0, 4, fifth, 9];
+      else intervals = [0, 4, fifth];
+    }
+
+    let bassName = rootName;
+    let bassSemi = rootSemi;
+    if (bassPart) {
+      const bm = bassPart.match(/^([A-G])([#b♯♭]?)$/);
+      if (bm) {
+        const bn = bm[1] + bm[2].replace("♯", "#").replace("♭", "b");
+        if (NOTE_OFFSETS[bn] !== undefined) {
+          bassName = bn;
+          bassSemi = NOTE_OFFSETS[bn];
+        }
+      }
+    }
+
+    const bassMode = options.bassStyle || "chords";
+    // Target bass root in comfortable bass clef register: E2 (40) to E3 (52)
+    let bassMidi = 36 + bassSemi;
+    if (bassMidi < 40) bassMidi += 12;
+    if (bassMidi > 52) bassMidi -= 12;
+
+    if (bassMode === "roots") {
+      return {
+        symbol: cleaned,
+        root: rootName,
+        bass: bassName,
+        intervals,
+        preferFlats,
+        bassPitch: _spellCleanPitch(bassMidi, preferFlats),
+        pitches: [_spellCleanPitch(bassMidi, preferFlats)]
+      };
+    }
+
+    // Build compact, playable 3-4 note left-hand voicing anchored on bassMidi (span <= 12 st, no minor-2nd clash)
+    const voicedMidis = [bassMidi];
+    const targetSemis = [];
+    intervals.forEach(iv => {
+      const pc = (rootSemi + iv) % 12;
+      if (!targetSemis.includes(pc)) targetSemis.push(pc);
+    });
+
+    const candidateMidis = [];
+    targetSemis.forEach(pc => {
+      let m = bassMidi + ((pc - (bassMidi % 12) + 12) % 12);
+      if (m === bassMidi) return;
+      if (m > bassMidi + 12) m -= 12;
+      if (m > bassMidi && m <= 60) {
+        candidateMidis.push(m);
+      }
+    });
+    candidateMidis.sort((a, b) => a - b);
+
+    for (const cm of candidateMidis) {
+      if (voicedMidis.length >= 4) break;
+      const clashes = voicedMidis.some(vm => Math.abs(vm - cm) <= 1);
+      if (!clashes && (cm - bassMidi) <= 12) {
+        voicedMidis.push(cm);
+      }
+    }
+    voicedMidis.sort((a, b) => a - b);
+
+    return {
+      symbol: cleaned,
+      root: rootName,
+      bass: bassName,
+      intervals,
+      preferFlats,
+      bassPitch: _spellCleanPitch(bassMidi, preferFlats),
+      pitches: voicedMidis.map(m => _spellCleanPitch(m, preferFlats))
+    };
+  }
+
+  /**
+   * Generates ergonomic valid fingerings ("1"-"5", "1+3", "-") for any pipe-delimited track string.
+   */
+  function generateAutoFingerings(trackStr, hand = "rh") {
+    if (typeof trackStr !== "string" || !trackStr.trim()) return "";
+    const isLH = hand === "lh";
+    const measures = trackStr.split("|");
+
+    return measures.map(mStr => {
+      const tokens = mStr.trim().split(/\s+/).filter(Boolean);
+      const midisInBar = [];
+      tokens.forEach(tok => {
+        const p = parseToken(tok);
+        if (p.pitch && p.pitch !== "-") {
+          p.pitch.split("+").forEach(pt => {
+            const mn = pitchToMidi(pt);
+            if (mn !== null) midisInBar.push(mn);
+          });
+        }
+      });
+      const minBarMidi = midisInBar.length ? Math.min(...midisInBar) : (isLH ? 48 : 60);
+      const maxBarMidi = midisInBar.length ? Math.max(...midisInBar) : (isLH ? 60 : 72);
+      const span = Math.max(1, maxBarMidi - minBarMidi);
+
+      return tokens.map(tok => {
+        const p = parseToken(tok);
+        if (!p.pitch || p.pitch === "-") return "-";
+        const parts = p.pitch.split("+");
+        if (parts.length === 1) {
+          const mn = pitchToMidi(parts[0]);
+          if (mn === null) return isLH ? "5" : "1";
+          const ratio = (mn - minBarMidi) / span;
+          if (isLH) {
+            return String(Math.max(1, Math.min(5, 5 - Math.round(ratio * 4))));
+          }
+          return String(Math.max(1, Math.min(5, 1 + Math.round(ratio * 4))));
+        }
+        const n = parts.length;
+        if (isLH) {
+          if (n === 2) return "5+1";
+          if (n === 3) return "5+3+1";
+          if (n === 4) return "5+4+2+1";
+          return parts.map((_, idx) => String(Math.max(1, 5 - idx))).join("+");
+        } else {
+          if (n === 2) return "1+3";
+          if (n === 3) return "1+3+5";
+          if (n === 4) return "1+2+3+5";
+          return parts.map((_, idx) => String(Math.min(5, idx + 1))).join("+");
+        }
+      }).join(" ");
+    }).join(" | ");
+  }
+
+  function _decomposeDurationToValid(rawBeats) {
+    if (!isFinite(rawBeats) || rawBeats <= 0) return [0.25];
+    let bestSnap = null;
+    let bestDiff = 0.015;
+    for (const v of ABC_VALID_DURATIONS) {
+      const diff = Math.abs(rawBeats - v);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestSnap = v;
+      }
+    }
+    if (bestSnap !== null) return [bestSnap];
+    if (rawBeats < 0.25) return [0.25];
+    const parts = [];
+    let rem = Math.round(rawBeats * 100) / 100;
+    const greedy = [4, 3, 2, 1.5, 1, 0.75, 0.5, 0.25];
+    let guard = 0;
+    while (rem > 0.01 && guard++ < 16) {
+      let picked = null;
+      for (const d of greedy) {
+        if (d <= rem + 0.01) {
+          picked = d;
+          break;
+        }
+      }
+      if (!picked) {
+        if (rem >= 0.12) picked = 0.25;
+        else break;
+      }
+      parts.push(picked);
+      rem = Math.round((rem - picked) * 100) / 100;
+    }
+    return parts.length > 0 ? parts : [0.25];
+  }
+
+  function _formatBeatDuration(b) {
+    const rounded = Math.round(b * 100) / 100;
+    return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+  }
+
+  function _isLikelyWrappedLyricContinuation(line) {
+    const trimmed = line.trim();
+    if (!trimmed) return false;
+    if (/^[A-Za-z]:/.test(trimmed) || trimmed.startsWith("%")) return false;
+    if (/[|"\[\]{}]/.test(trimmed)) return false;
+    if (/[h-wy]/.test(trimmed)) return true;
+    if (/['!?.,;]/.test(trimmed) && /[a-z]{2,}/.test(trimmed)) return true;
+    return false;
+  }
+
+  function _tokenizeAbcLyricLine(rawLyricStr) {
+    const clean = String(rawLyricStr || "").replace(/\\-/g, "\uE000");
+    const barSegments = clean.split("|");
+    return barSegments.map(seg => {
+      const syllables = [];
+      const words = seg.trim().split(/\s+/).filter(Boolean);
+      words.forEach(word => {
+        if (word === "*" || word === "_") {
+          syllables.push("_");
+          return;
+        }
+        let trailingHolds = 0;
+        let core = word;
+        while (core.length > 1 && core.endsWith("_")) {
+          trailingHolds++;
+          core = core.slice(0, -1);
+        }
+        const rawParts = core.split("-");
+        rawParts.forEach((part, idx) => {
+          const restored = part.replace(/\uE000/g, "-").replace(/~/g, "_");
+          if (restored === "") {
+            if (idx > 0) syllables.push("_");
+          } else {
+            const isHyphenated = idx < rawParts.length - 1;
+            syllables.push(isHyphenated ? `${restored}-` : restored);
+          }
+        });
+        for (let h = 0; h < trailingHolds; h++) {
+          syllables.push("_");
+        }
+      });
+      return syllables;
+    });
+  }
+
+  function _parseAbcDurationMultiplier(str, startIdx) {
+    let i = startIdx;
+    let numStr = "";
+    while (i < str.length && str[i] >= "0" && str[i] <= "9") {
+      numStr += str[i++];
+    }
+    let slashes = 0;
+    while (i < str.length && str[i] === "/") {
+      slashes++;
+      i++;
+    }
+    let denStr = "";
+    if (slashes > 0) {
+      while (i < str.length && str[i] >= "0" && str[i] <= "9") {
+        denStr += str[i++];
+      }
+    }
+    let mult = 1;
+    if (numStr) mult *= parseInt(numStr, 10);
+    if (slashes > 0) {
+      if (denStr) {
+        const d = parseInt(denStr, 10);
+        if (d > 0) mult /= d;
+      } else {
+        mult /= Math.pow(2, slashes);
+      }
+    }
+    return { mult, nextIdx: i };
+  }
+
+  function _parseAbcSingleNote(str, startIdx, keySig, barAccidentals) {
+    let i = startIdx;
+    let explicitAcc = null;
+    if (str[i] === "^") {
+      if (str[i + 1] === "^") { explicitAcc = 2; i += 2; }
+      else { explicitAcc = 1; i += 1; }
+    } else if (str[i] === "_") {
+      if (str[i + 1] === "_") { explicitAcc = -2; i += 2; }
+      else { explicitAcc = -1; i += 1; }
+    } else if (str[i] === "=") {
+      explicitAcc = 0;
+      i += 1;
+    }
+
+    const ch = str[i];
+    if (!ch || !/[A-Ga-g]/.test(ch)) return null;
+    i++;
+
+    const isLower = ch >= "a" && ch <= "g";
+    const letter = ch.toUpperCase();
+    let octave = isLower ? 5 : 4;
+    while (i < str.length && (str[i] === "'" || str[i] === ",")) {
+      if (str[i] === "'") octave++;
+      else octave--;
+      i++;
+    }
+    octave += (keySig.octaveShift || 0);
+
+    const pitchKey = `${letter}${octave}`;
+    let accOffset;
+    if (explicitAcc !== null) {
+      accOffset = explicitAcc;
+      barAccidentals[pitchKey] = explicitAcc;
+    } else if (barAccidentals[pitchKey] !== undefined) {
+      accOffset = barAccidentals[pitchKey];
+    } else {
+      accOffset = keySig.accidentals[letter] || 0;
+    }
+
+    const baseSemi = NOTE_OFFSETS[letter];
+    const midi = (octave + 1) * 12 + baseSemi + accOffset;
+    const preferFlats = explicitAcc !== null ? (explicitAcc < 0) : Boolean(keySig.preferFlats || accOffset < 0);
+    const pitch = _spellCleanPitch(midi, preferFlats);
+
+    return { pitch, midi: _normalizePlayableMidi(midi, 36, 84), nextIdx: i };
+  }
+
+  function _parseAbcMusicLine(lineStr, state) {
+    const measures = [];
+    let currentEvents = [];
+    let barAccidentals = {};
+    let pendingChord = null;
+    let tupletRemaining = 0;
+    let tupletFactor = 1;
+    let tupletIndex = 0;
+    let tupletTotal = 0;
+    let pendingBroken = null;
+
+    const flushMeasure = () => {
+      if (currentEvents.length > 0) {
+        measures.push(currentEvents);
+        currentEvents = [];
+      }
+      barAccidentals = {};
+    };
+
+    const applyTupletDuration = (rawBeats) => {
+      if (tupletRemaining <= 0) return rawBeats;
+      let b = rawBeats * tupletFactor;
+      if (tupletTotal === 3 && Math.abs(rawBeats - 0.5) < 0.01) {
+        // Exact 0.33 + 0.33 + 0.34 = 1.00 beat for 8th-note triplets
+        b = (tupletIndex === 2) ? 0.34 : 0.33;
+      }
+      tupletIndex++;
+      tupletRemaining--;
+      return b;
+    };
+
+    const str = lineStr;
+    let i = 0;
+    while (i < str.length) {
+      const ch = str[i];
+
+      if (/\s/.test(ch) || ch === "\\") { i++; continue; }
+      if (ch === "%") break;
+
+      if (ch === "!" || ch === "+") {
+        const end = str.indexOf(ch, i + 1);
+        i = end > i ? end + 1 : i + 1;
+        continue;
+      }
+
+      if (ch === "{") {
+        const end = str.indexOf("}", i + 1);
+        i = end > i ? end + 1 : i + 1;
+        continue;
+      }
+
+      if (ch === "\"") {
+        const end = str.indexOf("\"", i + 1);
+        if (end > i) {
+          const text = str.slice(i + 1, end).trim();
+          const parsedChord = parseChordSymbolToPitches(text);
+          if (parsedChord) pendingChord = text;
+          i = end + 1;
+        } else {
+          i++;
+        }
+        continue;
+      }
+
+      if (ch === "[" && i + 2 < str.length && /[A-Za-z]/.test(str[i + 1]) && str[i + 2] === ":") {
+        const end = str.indexOf("]", i + 1);
+        if (end > i) {
+          state.applyInlineField(str[i + 1], str.slice(i + 3, end).trim());
+          i = end + 1;
+          continue;
+        }
+      }
+
+      if (ch === "|" || (ch === ":" && (str[i + 1] === "|" || str[i + 1] === ":")) || (ch === "[" && str[i + 1] === "|")) {
+        flushMeasure();
+        while (i < str.length && /[|:\[\]12]/.test(str[i])) {
+          if (str[i] === "[" && str[i + 1] !== "|" && !/[12]/.test(str[i + 1] || "")) break;
+          if (str[i] === "]") { i++; break; }
+          i++;
+        }
+        continue;
+      }
+
+      if (ch === "(") {
+        if (i + 1 < str.length && str[i + 1] >= "2" && str[i + 1] <= "9") {
+          const p = parseInt(str[i + 1], 10);
+          const q = (p === 2 || p === 4 || p === 8) ? 3 : 2;
+          tupletRemaining = p;
+          tupletTotal = p;
+          tupletIndex = 0;
+          tupletFactor = q / p;
+          i += 2;
+          if (str[i] === ":") {
+            i++;
+            while (i < str.length && /[\d:]/.test(str[i])) i++;
+          }
+          continue;
+        }
+        i++;
+        continue;
+      }
+      if (ch === ")") { i++; continue; }
+
+      if (ch === ">" || ch === "<") {
+        let count = 0;
+        while (i < str.length && str[i] === ch) { count++; i++; }
+        pendingBroken = { dir: ch, count };
+        continue;
+      }
+
+      if (".~HLMOPSTuv".includes(ch)) { i++; continue; }
+
+      if (ch === "z" || ch === "x" || ch === "Z") {
+        i++;
+        const { mult, nextIdx } = _parseAbcDurationMultiplier(str, i);
+        i = nextIdx;
+        if (ch === "Z") {
+          const barCount = Math.max(1, Math.round(mult));
+          for (let b = 0; b < barCount; b++) {
+            currentEvents.push({
+              isRest: true,
+              pitches: ["-"],
+              beats: state.expMeasureBeats,
+              tied: false,
+              chordSymbol: b === 0 ? pendingChord : null
+            });
+            pendingChord = null;
+            flushMeasure();
+          }
+          continue;
+        }
+        const beats = applyTupletDuration(state.unitBeats * mult);
+        const ev = { isRest: true, pitches: ["-"], beats, tied: false, chordSymbol: pendingChord };
+        pendingChord = null;
+        if (pendingBroken && currentEvents.length > 0) {
+          const prev = currentEvents[currentEvents.length - 1];
+          const factor = pendingBroken.count === 1 ? 0.5 : 0.75;
+          if (pendingBroken.dir === ">") {
+            prev.beats *= (1 + factor);
+            ev.beats *= (1 - factor);
+          } else {
+            prev.beats *= (1 - factor);
+            ev.beats *= (1 + factor);
+          }
+          pendingBroken = null;
+        }
+        currentEvents.push(ev);
+        continue;
+      }
+
+      if (ch === "[") {
+        i++;
+        const chordPitches = [];
+        const chordMidis = [];
+        while (i < str.length && str[i] !== "]") {
+          if (/\s/.test(str[i])) { i++; continue; }
+          const nRes = _parseAbcSingleNote(str, i, state.keySig, barAccidentals);
+          if (nRes) {
+            if (!chordMidis.some(m => Math.abs(m - nRes.midi) <= 1)) {
+              chordPitches.push(nRes.pitch);
+              chordMidis.push(nRes.midi);
+            }
+            i = nRes.nextIdx;
+            const inner = _parseAbcDurationMultiplier(str, i);
+            i = inner.nextIdx;
+          } else {
+            i++;
+          }
+        }
+        if (str[i] === "]") i++;
+        const { mult, nextIdx } = _parseAbcDurationMultiplier(str, i);
+        i = nextIdx;
+        let tied = false;
+        if (str[i] === "-") { tied = true; i++; }
+        if (chordPitches.length > 0) {
+          const zipped = chordPitches.map((p, idx) => ({ p, m: chordMidis[idx] })).sort((a, b) => a.m - b.m);
+          const beats = applyTupletDuration(state.unitBeats * mult);
+          const ev = {
+            isRest: false,
+            pitches: zipped.map(z => z.p),
+            beats,
+            tied,
+            chordSymbol: pendingChord
+          };
+          pendingChord = null;
+          if (pendingBroken && currentEvents.length > 0) {
+            const prev = currentEvents[currentEvents.length - 1];
+            const factor = pendingBroken.count === 1 ? 0.5 : 0.75;
+            if (pendingBroken.dir === ">") {
+              prev.beats *= (1 + factor);
+              ev.beats *= (1 - factor);
+            } else {
+              prev.beats *= (1 - factor);
+              ev.beats *= (1 + factor);
+            }
+            pendingBroken = null;
+          }
+          currentEvents.push(ev);
+        }
+        continue;
+      }
+
+      if (/[\^_=A-Ga-g]/.test(ch)) {
+        const nRes = _parseAbcSingleNote(str, i, state.keySig, barAccidentals);
+        if (nRes) {
+          i = nRes.nextIdx;
+          const { mult, nextIdx } = _parseAbcDurationMultiplier(str, i);
+          i = nextIdx;
+          let tied = false;
+          if (str[i] === "-") { tied = true; i++; }
+          const beats = applyTupletDuration(state.unitBeats * mult);
+          const ev = {
+            isRest: false,
+            pitches: [nRes.pitch],
+            beats,
+            tied,
+            chordSymbol: pendingChord
+          };
+          pendingChord = null;
+          if (pendingBroken && currentEvents.length > 0) {
+            const prev = currentEvents[currentEvents.length - 1];
+            const factor = pendingBroken.count === 1 ? 0.5 : 0.75;
+            if (pendingBroken.dir === ">") {
+              prev.beats *= (1 + factor);
+              ev.beats *= (1 - factor);
+            } else {
+              prev.beats *= (1 - factor);
+              ev.beats *= (1 + factor);
+            }
+            pendingBroken = null;
+          }
+          currentEvents.push(ev);
+          continue;
+        }
+      }
+
+      i++;
+    }
+
+    if (currentEvents.length > 0) {
+      measures.push(currentEvents);
+    }
+    return measures;
+  }
+
+  function _pickHarmonicDyadForNote(melodyPitch, chordInfo, accidentalMap) {
+    if (!melodyPitch || melodyPitch === "-") return "-";
+    if (melodyPitch.includes("+")) return melodyPitch;
+    const melMidi = pitchToMidi(melodyPitch);
+    if (melMidi === null) return melodyPitch;
+
+    if (chordInfo && Array.isArray(chordInfo.intervals)) {
+      const rootSemi = NOTE_OFFSETS[chordInfo.root] ?? 0;
+      const chordPcs = chordInfo.intervals.map(iv => (rootSemi + iv) % 12);
+      const preferredDistances = [4, 3, 5, 7, 8, 9];
+      for (const dist of preferredDistances) {
+        const candMidi = melMidi - dist;
+        if (candMidi >= 36 && candMidi <= 84 && chordPcs.includes(candMidi % 12)) {
+          const partner = _spellCleanPitch(candMidi, chordInfo.preferFlats);
+          return `${partner}+${melodyPitch}`;
+        }
+      }
+    }
+    const step = getDiatonicStep(melodyPitch);
+    if (step !== null) {
+      const partner = diatonicStepToPitch(step - 2, accidentalMap || {});
+      const pMidi = pitchToMidi(partner);
+      if (pMidi !== null && pMidi >= 36 && pMidi <= 84 && Math.abs(melMidi - pMidi) >= 2) {
+        return `${partner}+${melodyPitch}`;
+      }
+    }
+    const fallbackMidi = Math.max(36, melMidi - 4);
+    if (Math.abs(melMidi - fallbackMidi) >= 2) {
+      return `${_spellCleanPitch(fallbackMidi, false)}+${melodyPitch}`;
+    }
+    return melodyPitch;
+  }
+
+  function _slugifyCustomId(title) {
+    const slug = String(title || "custom-song")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 42);
+    return `custom-${slug || "song"}`;
+  }
+
+  /**
+   * Parses ABC 2.1 notation (compatible with abcjs-editor) into a full Piano Practice Lab song object.
+   */
+  function parseAbcNotation(abcText, options = {}) {
+    const warnings = [];
+    const errors = [];
+
+    if (typeof abcText !== "string" || !abcText.trim()) {
+      return { valid: false, errors: ["ABC notation input is empty."], warnings, song: null, meta: null };
+    }
+
+    const rawLines = abcText.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+
+    let title = "";
+    let composer = "";
+    let noteTip = "";
+    let timeSig = "4/4";
+    let expMeasureBeats = 4;
+    let explicitL = null;
+    let unitBeats = 0.5;
+    let tempo = 100;
+    let keySig = _resolveAbcKeySignature("C");
+    let activeVoice = "1";
+
+    const voiceMeasures = {};
+    const voiceLineMeasureSpans = {};
+    let lastMusicVoice = "1";
+
+    const applyMeter = (mVal) => {
+      const clean = mVal.trim();
+      if (clean === "C") { timeSig = "4/4"; expMeasureBeats = 4; }
+      else if (clean === "C|") { timeSig = "2/2"; expMeasureBeats = 4; }
+      else if (/^\d+\/\d+$/.test(clean)) {
+        timeSig = clean;
+        const ts = parseTimeSignature(clean);
+        expMeasureBeats = (ts && ts.numerator && ts.denominator) ? ts.numerator * (4 / ts.denominator) : 4;
+      }
+      if (!explicitL) {
+        const [n, d] = timeSig.split("/").map(Number);
+        const ratio = (n && d) ? (n / d) : 1;
+        unitBeats = ratio < 0.75 ? 0.25 : 0.5;
+      }
+    };
+
+    const applyUnitLength = (lVal) => {
+      const m = lVal.trim().match(/^(\d+)\s*\/\s*(\d+)$/);
+      if (m) {
+        const num = parseInt(m[1], 10);
+        const den = parseInt(m[2], 10);
+        if (num > 0 && den > 0) {
+          explicitL = `${num}/${den}`;
+          unitBeats = 4 * (num / den);
+        }
+      }
+    };
+
+    const applyTempo = (qVal) => {
+      const clean = qVal.replace(/"[^"]*"/g, "").trim();
+      const fracMatch = clean.match(/(\d+)\s*\/\s*(\d+)\s*=\s*(\d+)/);
+      if (fracMatch) {
+        const num = parseInt(fracMatch[1], 10);
+        const den = parseInt(fracMatch[2], 10);
+        const val = parseInt(fracMatch[3], 10);
+        if (num > 0 && den > 0 && val > 0) {
+          const quarterScale = (num / den) / 0.25;
+          tempo = Math.max(30, Math.min(240, Math.round(val * quarterScale)));
+          return;
+        }
+      }
+      const numMatch = clean.match(/(\d+)/);
+      if (numMatch) {
+        const val = parseInt(numMatch[1], 10);
+        if (val > 0) tempo = Math.max(30, Math.min(240, val));
+      }
+    };
+
+    const applyKey = (kVal) => {
+      keySig = _resolveAbcKeySignature(kVal);
+    };
+
+    const applyVoice = (vVal) => {
+      const id = vVal.trim().split(/\s+/)[0] || "1";
+      activeVoice = id;
+    };
+
+    const parserState = {
+      get keySig() { return keySig; },
+      get unitBeats() { return unitBeats; },
+      get expMeasureBeats() { return expMeasureBeats; },
+      applyInlineField: (k, v) => {
+        if (k === "M") applyMeter(v);
+        else if (k === "L") applyUnitLength(v);
+        else if (k === "Q") applyTempo(v);
+        else if (k === "K") applyKey(v);
+        else if (k === "V") applyVoice(v);
+      }
+    };
+
+    // Pass 1: Pre-stitch wrapped lyric continuations onto preceding `w:` lines
+    const stitchedLines = [];
+    for (let idx = 0; idx < rawLines.length; idx++) {
+      const line = rawLines[idx];
+      const trimmed = line.trim();
+      if (stitchedLines.length > 0 && /^w:/i.test(stitchedLines[stitchedLines.length - 1].trim()) && _isLikelyWrappedLyricContinuation(trimmed)) {
+        stitchedLines[stitchedLines.length - 1] = stitchedLines[stitchedLines.length - 1].replace(/\s+$/, "") + " " + trimmed;
+        warnings.push(`Joined wrapped lyric continuation line: "${trimmed}"`);
+      } else {
+        stitchedLines.push(line);
+      }
+    }
+
+    // Pass 2: Parse headers, music lines, and `w:` lyric lines
+    const lineLyricsMap = [];
+
+    for (let idx = 0; idx < stitchedLines.length; idx++) {
+      const rawLine = stitchedLines[idx];
+      const trimmed = rawLine.trim();
+      if (!trimmed || trimmed.startsWith("%")) continue;
+
+      const fieldMatch = trimmed.match(/^([A-Za-z]):(.*)$/);
+      if (fieldMatch) {
+        const fk = fieldMatch[1];
+        const fv = fieldMatch[2].trim();
+        if (fk === "X") continue;
+        else if (fk === "T") { if (!title) title = fv; }
+        else if (fk === "C") composer = fv;
+        else if (fk === "N") noteTip = noteTip ? `${noteTip} ${fv}` : fv;
+        else if (fk === "M") applyMeter(fv);
+        else if (fk === "L") applyUnitLength(fv);
+        else if (fk === "Q") applyTempo(fv);
+        else if (fk === "K") applyKey(fv);
+        else if (fk === "V") applyVoice(fv);
+        else if (fk === "w") {
+          const spans = voiceLineMeasureSpans[lastMusicVoice];
+          if (spans && spans.length > 0) {
+            const latestSpan = spans[spans.length - 1];
+            if (!latestSpan.lyricsApplied) {
+              latestSpan.lyricsApplied = true;
+              lineLyricsMap.push({
+                voiceId: lastMusicVoice,
+                startMeasureIdx: latestSpan.startIdx,
+                measureCount: latestSpan.count,
+                lyricText: fv
+              });
+            }
+          }
+        }
+        continue;
+      }
+
+      const parsedMeasures = _parseAbcMusicLine(trimmed, parserState);
+      if (parsedMeasures.length > 0) {
+        if (!voiceMeasures[activeVoice]) voiceMeasures[activeVoice] = [];
+        if (!voiceLineMeasureSpans[activeVoice]) voiceLineMeasureSpans[activeVoice] = [];
+        const startIdx = voiceMeasures[activeVoice].length;
+        parsedMeasures.forEach(m => voiceMeasures[activeVoice].push(m));
+        voiceLineMeasureSpans[activeVoice].push({
+          startIdx,
+          count: parsedMeasures.length,
+          lyricsApplied: false
+        });
+        lastMusicVoice = activeVoice;
+      }
+    }
+
+    const voiceIds = Object.keys(voiceMeasures).filter(v => voiceMeasures[v] && voiceMeasures[v].length > 0);
+    if (voiceIds.length === 0) {
+      errors.push("No playable musical notes found in ABC input.");
+      return { valid: false, errors, warnings, song: null, meta: null };
+    }
+
+    const rhVoiceId = voiceIds[0];
+    const lhVoiceId = voiceIds.length > 1 ? voiceIds[1] : null;
+    const rawRhMeasures = voiceMeasures[rhVoiceId];
+    const rawLhMeasures = lhVoiceId ? voiceMeasures[lhVoiceId] : null;
+
+    const perMeasureLyrics = rawRhMeasures.map(() => []);
+    lineLyricsMap.forEach(entry => {
+      if (entry.voiceId !== rhVoiceId) return;
+      const barQueues = _tokenizeAbcLyricLine(entry.lyricText);
+      if (barQueues.length === 1 && entry.measureCount > 1) {
+        const flatQueue = [...barQueues[0]];
+        for (let offset = 0; offset < entry.measureCount; offset++) {
+          const mIdx = entry.startMeasureIdx + offset;
+          if (mIdx >= rawRhMeasures.length) break;
+          const pitchedCount = rawRhMeasures[mIdx].filter(ev => !ev.isRest).length;
+          perMeasureLyrics[mIdx] = flatQueue.splice(0, pitchedCount);
+        }
+      } else {
+        for (let offset = 0; offset < entry.measureCount; offset++) {
+          const mIdx = entry.startMeasureIdx + offset;
+          if (mIdx >= rawRhMeasures.length) break;
+          perMeasureLyrics[mIdx] = barQueues[offset] ? [...barQueues[offset]] : [];
+        }
+      }
+    });
+
+    const rhMeasureTokens = [];
+    const lhMeasureTokens = [];
+    const dyadMeasureTokens = [];
+    const lyricsMeasureTokens = [];
+    const chordEvents = [];
+    const allChordSymbols = [];
+    let lastActiveChord = null;
+    const bassStyle = options.bassStyle || "chords";
+    const hasAnyLyrics = lineLyricsMap.length > 0;
+
+    const normalizeVoiceMeasure = (events, mIdx) => {
+      const tokens = [];
+      let barBeats = 0;
+      events.forEach(ev => {
+        const parts = _decomposeDurationToValid(ev.beats);
+        const pitchStr = ev.isRest ? "-" : ev.pitches.join("+");
+        parts.forEach((dur, pIdx) => {
+          const isLastPart = pIdx === parts.length - 1;
+          const tied = !ev.isRest && (!isLastPart || Boolean(ev.tied));
+          tokens.push({ pitch: pitchStr, beats: dur, tied, isRest: ev.isRest, startBeat: barBeats, chordSymbol: pIdx === 0 ? ev.chordSymbol : null });
+          barBeats = Math.round((barBeats + dur) * 100) / 100;
+        });
+      });
+      const isValidPickup = (mIdx === 0 && barBeats > 0 && barBeats <= (expMeasureBeats / 2) + 0.01);
+      if (barBeats < expMeasureBeats - 0.01 && !isValidPickup) {
+        const padParts = _decomposeDurationToValid(expMeasureBeats - barBeats);
+        padParts.forEach(dur => {
+          tokens.push({ pitch: "-", beats: dur, tied: false, isRest: true, startBeat: barBeats, chordSymbol: null, isPad: true });
+          barBeats = Math.round((barBeats + dur) * 100) / 100;
+        });
+        warnings.push(`Measure ${mIdx + 1} was padded with rests to complete ${timeSig}.`);
+      }
+      return { tokens, barBeats };
+    };
+
+    for (let mIdx = 0; mIdx < rawRhMeasures.length; mIdx++) {
+      const rhNorm = normalizeVoiceMeasure(rawRhMeasures[mIdx], mIdx);
+      const rhToks = rhNorm.tokens;
+      const barBeats = rhNorm.barBeats;
+
+      const measureChordSpans = [];
+      let curChordInBar = lastActiveChord;
+      let curSpanStart = 0;
+
+      rhToks.forEach(t => {
+        if (t.chordSymbol) {
+          if (t.startBeat > curSpanStart + 0.001) {
+            measureChordSpans.push({ symbol: curChordInBar, startBeat: curSpanStart, endBeat: t.startBeat });
+          }
+          curChordInBar = t.chordSymbol;
+          lastActiveChord = t.chordSymbol;
+          curSpanStart = t.startBeat;
+          chordEvents.push({ measure: mIdx + 1, startBeat: t.startBeat, symbol: t.chordSymbol });
+          if (!allChordSymbols.includes(t.chordSymbol)) allChordSymbols.push(t.chordSymbol);
+        }
+      });
+      if (barBeats > curSpanStart + 0.001) {
+        measureChordSpans.push({ symbol: curChordInBar, startBeat: curSpanStart, endBeat: barBeats });
+      }
+
+      const lyricQueue = [...(perMeasureLyrics[mIdx] || [])];
+      const mLyrics = rhToks.map((t, idx) => {
+        if (t.isRest || t.isPad) return "_";
+        if (idx > 0 && rhToks[idx - 1].tied && rhToks[idx - 1].pitch === t.pitch) return "_";
+        const nextSyl = lyricQueue.shift();
+        return nextSyl ? nextSyl : "_";
+      });
+      lyricsMeasureTokens.push(mLyrics);
+
+      let mLhToks = [];
+      if (rawLhMeasures && rawLhMeasures[mIdx]) {
+        const lhNorm = normalizeVoiceMeasure(rawLhMeasures[mIdx], mIdx);
+        if (Math.abs(lhNorm.barBeats - barBeats) <= 0.01) {
+          mLhToks = lhNorm.tokens;
+        }
+      }
+      if (mLhToks.length === 0) {
+        if (measureChordSpans.some(sp => sp.symbol)) {
+          measureChordSpans.forEach(sp => {
+            const spanDur = Math.round((sp.endBeat - sp.startBeat) * 100) / 100;
+            const durs = _decomposeDurationToValid(spanDur);
+            const chordInfo = sp.symbol ? parseChordSymbolToPitches(sp.symbol, { bassStyle }) : null;
+            const lhPitch = chordInfo && chordInfo.pitches.length > 0 ? chordInfo.pitches.join("+") : "-";
+            durs.forEach((d, dIdx) => {
+              const tied = lhPitch !== "-" && dIdx < durs.length - 1;
+              mLhToks.push({ pitch: lhPitch, beats: d, tied, isRest: lhPitch === "-" });
+            });
+          });
+        } else {
+          const tonicChord = parseChordSymbolToPitches(keySig.mode === "minor" ? `${keySig.root}m` : keySig.root, { bassStyle: "roots" });
+          const bassPitch = tonicChord ? tonicChord.bassPitch : "C3";
+          const durs = _decomposeDurationToValid(barBeats);
+          durs.forEach((d, dIdx) => {
+            mLhToks.push({ pitch: bassPitch, beats: d, tied: dIdx < durs.length - 1, isRest: false });
+          });
+        }
+      }
+
+      const mDyadToks = rhToks.map(t => {
+        if (t.isRest) return { pitch: "-", beats: t.beats, tied: false, isRest: true };
+        const span = measureChordSpans.find(sp => t.startBeat >= sp.startBeat - 0.001 && t.startBeat < sp.endBeat - 0.001);
+        const chordInfo = span && span.symbol ? parseChordSymbolToPitches(span.symbol) : null;
+        const dyadPitch = _pickHarmonicDyadForNote(t.pitch, chordInfo, keySig.accidentals);
+        return { pitch: dyadPitch, beats: t.beats, tied: t.tied, isRest: false };
+      });
+
+      rhMeasureTokens.push(rhToks);
+      lhMeasureTokens.push(mLhToks);
+      dyadMeasureTokens.push(mDyadToks);
+    }
+
+    const sanitizeTrackTies = (measuresList) => {
+      const flat = [];
+      measuresList.forEach((m, mi) => m.forEach((t, ti) => flat.push({ m: mi, t: ti, obj: t })));
+      for (let k = 0; k < flat.length; k++) {
+        const cur = flat[k].obj;
+        if (!cur.tied) continue;
+        if (cur.isRest || k === flat.length - 1) { cur.tied = false; continue; }
+        const next = flat[k + 1].obj;
+        if (next.isRest) { cur.tied = false; continue; }
+        const curP = cur.pitch.split("+");
+        const nextP = next.pitch.split("+");
+        const continues = nextP.some(np => curP.some(cp => cp === np || areEnharmonicEquivalent(cp, np)));
+        if (!continues) cur.tied = false;
+      }
+    };
+    sanitizeTrackTies(rhMeasureTokens);
+    sanitizeTrackTies(lhMeasureTokens);
+    sanitizeTrackTies(dyadMeasureTokens);
+
+    const serializeTrack = (measuresList) => measuresList
+      .map(m => m.map(t => `${t.pitch}:${_formatBeatDuration(t.beats)}${t.tied ? "~" : ""}`).join(" "))
+      .join(" | ");
+
+    const rhStr = serializeTrack(rhMeasureTokens);
+    const lhStr = serializeTrack(lhMeasureTokens);
+    const dyadsStr = serializeTrack(dyadMeasureTokens);
+    const lyricsStr = hasAnyLyrics ? lyricsMeasureTokens.map(m => m.join(" ")).join(" | ") : "";
+
+    const finalTitle = (options.title && options.title.trim()) || title || "Untitled Custom Song";
+    const finalInstrument = (options.instrument && INSTRUMENT_PRESETS[options.instrument])
+      ? options.instrument
+      : (allChordSymbols.some(c => /7/.test(c)) ? "electric_piano" : "grand_piano");
+    const finalCategory = (options.category && options.category.trim()) || "Custom Songs";
+
+    const tipParts = [];
+    if (composer) tipParts.push(`By ${composer}`);
+    if (keySig.label) tipParts.push(`Key of ${keySig.label}`);
+    if (allChordSymbols.length > 0) tipParts.push(`Chords: ${allChordSymbols.join(" · ")}`);
+    if (noteTip) tipParts.push(noteTip);
+    const finalTip = (options.tip && options.tip.trim()) || (tipParts.length > 0 ? `Custom ABC arrangement — ${tipParts.join(" • ")}.` : "Custom ABC arrangement imported via Custom Song Studio.");
+
+    const song = {
+      id: (options.id && String(options.id).trim()) || _slugifyCustomId(finalTitle),
+      title: finalTitle,
+      instrument: finalInstrument,
+      category: finalCategory,
+      tempo,
+      timeSig,
+      keySignature: keySig.label,
+      rh: rhStr,
+      rhF: generateAutoFingerings(rhStr, "rh"),
+      lh: lhStr,
+      lhF: generateAutoFingerings(lhStr, "lh"),
+      dyads: dyadsStr,
+      dyadsF: generateAutoFingerings(dyadsStr, "rh"),
+      tip: finalTip,
+      isCustom: true,
+      abcSource: abcText.trim()
+    };
+    if (lyricsStr) song.lyrics = lyricsStr;
+    if (chordEvents.length > 0) song.chordEvents = chordEvents;
+
+    const validation = validateSongEncoding(song);
+    const filteredErrors = validation.errors.filter(err => !(rawRhMeasures.length === 1 && err.includes("at least 2 measures")));
+    const totalNotes = rhMeasureTokens.reduce((sum, m) => sum + m.filter(t => !t.isRest).length, 0);
+
+    return {
+      valid: errors.length === 0 && filteredErrors.length === 0,
+      errors: [...errors, ...filteredErrors],
+      warnings,
+      song,
+      meta: {
+        title: finalTitle,
+        key: keySig.label,
+        timeSig,
+        tempo,
+        unitLength: explicitL || (unitBeats === 0.25 ? "1/16" : "1/8"),
+        measureCount: rhMeasureTokens.length,
+        noteCount: totalNotes,
+        chords: allChordSymbols,
+        hasLyrics: hasAnyLyrics,
+        voiceCount: voiceIds.length
+      }
+    };
+  }
+
+  /**
+   * Converts any Piano Practice Lab song object into ABC 2.1 notation (abcjs-editor compatible).
+   */
+  function exportSongToAbc(song) {
+    if (!song || typeof song !== "object") return "";
+    if (typeof song.abcSource === "string" && song.abcSource.trim()) {
+      return song.abcSource.trim();
+    }
+
+    const timeSig = song.timeSig || "4/4";
+    const tempo = Math.round(song.tempo || 100);
+    const key = song.keySignature || "C";
+
+    const rhMeasures = (song.rh || "").split("|").map(m => m.trim().split(/\s+/).filter(Boolean));
+    let has16th = false;
+    rhMeasures.forEach(m => m.forEach(tok => {
+      const p = parseToken(tok);
+      if (p.beats <= 0.26 || Math.abs(p.beats - 0.75) < 0.02) has16th = true;
+    }));
+    const unitBeats = has16th ? 0.25 : 0.5;
+    const unitLabel = has16th ? "1/16" : "1/8";
+
+    const pitchToAbc = (pitchStr) => {
+      if (!pitchStr || pitchStr === "-") return "z";
+      const m = pitchStr.match(/^([A-G])([#b]?)(\d)$/);
+      if (!m) return "z";
+      const letter = m[1];
+      const acc = m[2] === "#" ? "^" : (m[2] === "b" ? "_" : "");
+      const oct = parseInt(m[3], 10);
+      if (oct >= 5) return acc + letter.toLowerCase() + "'".repeat(oct - 5);
+      return acc + letter + ",".repeat(Math.max(0, 4 - oct));
+    };
+
+    const lyricsMeasures = (typeof song.lyrics === "string" && song.lyrics.trim())
+      ? song.lyrics.split("|").map(m => m.trim().split(/\s+/).filter(Boolean))
+      : [];
+
+    const lines = [
+      "X:1",
+      `T:${song.title || "Untitled Song"}`,
+      `M:${timeSig}`,
+      `L:${unitLabel}`,
+      `Q:1/4=${tempo}`,
+      `K:${key}`
+    ];
+
+    const chordsByMeasure = {};
+    if (Array.isArray(song.chordEvents)) {
+      song.chordEvents.forEach(ce => {
+        if (!chordsByMeasure[ce.measure]) chordsByMeasure[ce.measure] = [];
+        chordsByMeasure[ce.measure].push(ce);
+      });
+    }
+
+    rhMeasures.forEach((mToks, mIdx) => {
+      let beat = 0;
+      const mChords = chordsByMeasure[mIdx + 1] || [];
+      const abcNotes = mToks.map(tok => {
+        const p = parseToken(tok);
+        const chordHit = mChords.find(c => Math.abs(c.startBeat - beat) < 0.01);
+        const chordPrefix = chordHit ? `"${chordHit.symbol}"` : "";
+        beat += p.beats;
+
+        const mult = Math.max(1, Math.round(p.beats / unitBeats));
+        const multStr = mult === 1 ? "" : String(mult);
+        const tieStr = p.tied ? "-" : "";
+
+        if (p.pitch === "-") return `${chordPrefix}z${multStr}`;
+        const parts = p.pitch.split("+");
+        const body = parts.length > 1
+          ? `[${parts.map(pitchToAbc).join("")}]`
+          : pitchToAbc(parts[0]);
+        return `${chordPrefix}${body}${multStr}${tieStr}`;
+      });
+
+      const barEnd = mIdx === rhMeasures.length - 1 ? " |]" : " |";
+      lines.push(abcNotes.join(" ") + barEnd);
+
+      const mLyr = lyricsMeasures[mIdx];
+      if (mLyr && mLyr.length > 0) {
+        const words = [];
+        mToks.forEach((tok, idx) => {
+          const p = parseToken(tok);
+          if (p.pitch === "-") return;
+          const raw = mLyr[idx] || "_";
+          if (raw === "_" || raw === "-") words.push("*");
+          else words.push(raw);
+        });
+        if (words.some(w => w !== "*")) {
+          lines.push(`w:${words.join(" ")}`);
+        }
+      }
+    });
+
+    return lines.join("\n");
+  }
+
+  /**
+   * Normalizes and validates a manual or ABC-derived custom song object.
+   */
+  function normalizeCustomSong(input = {}) {
+    if (!input || typeof input !== "object") {
+      return { valid: false, errors: ["Invalid custom song input."], song: null };
+    }
+    const title = String(input.title || "Untitled Custom Song").trim() || "Untitled Custom Song";
+    const category = String(input.category || "Custom Songs").trim() || "Custom Songs";
+    const instrument = INSTRUMENT_PRESETS[input.instrument] ? input.instrument : "grand_piano";
+    const tempo = Math.max(30, Math.min(240, Math.round(Number(input.tempo) || 100)));
+    const timeSig = /^\d+\/\d+$/.test(String(input.timeSig || "").trim()) ? String(input.timeSig).trim() : "4/4";
+    const rh = String(input.rh || "").trim();
+    if (!rh) {
+      return { valid: false, errors: ["Right-hand melody (rh) cannot be empty."], song: null };
+    }
+
+    const rhMeasures = rh.split("|").map(m => m.trim().split(/\s+/).filter(Boolean));
+    let lh = String(input.lh || "").trim();
+    if (!lh) {
+      lh = rhMeasures.map(m => {
+        const barBeats = m.reduce((s, tok) => s + parseToken(tok).beats, 0) || 4;
+        const firstNote = m.map(parseToken).find(p => p.pitch && p.pitch !== "-");
+        const firstMidi = firstNote ? pitchToMidi(firstNote.pitch.split("+")[0]) : 60;
+        const bassMidi = _normalizePlayableMidi((firstMidi ?? 60) - 12, 36, 55);
+        const bassPitch = _spellCleanPitch(bassMidi, false);
+        return _decomposeDurationToValid(barBeats).map((d, i, arr) => `${bassPitch}:${_formatBeatDuration(d)}${i < arr.length - 1 ? "~" : ""}`).join(" ");
+      }).join(" | ");
+    }
+
+    let dyads = String(input.dyads || "").trim();
+    if (!dyads) {
+      const genHarm = generateSongHarmonies({ rh, timeSig }, "thirds_below");
+      dyads = genHarm && genHarm.dyads ? genHarm.dyads : rhMeasures.map(m => m.map(tok => {
+        const p = parseToken(tok);
+        if (p.pitch === "-") return tok;
+        return `${_pickHarmonicDyadForNote(p.pitch, null, {})}:${_formatBeatDuration(p.beats)}${p.tied ? "~" : ""}`;
+      }).join(" ")).join(" | ");
+    }
+
+    const rhF = String(input.rhF || "").trim() || generateAutoFingerings(rh, "rh");
+    const lhF = String(input.lhF || "").trim() || generateAutoFingerings(lh, "lh");
+    const dyadsF = String(input.dyadsF || "").trim() || generateAutoFingerings(dyads, "rh");
+    const tip = String(input.tip || "").trim() || "Custom user song created in Piano Practice Lab.";
+
+    const song = {
+      id: String(input.id || "").trim() || _slugifyCustomId(title),
+      title,
+      instrument,
+      category,
+      tempo,
+      timeSig,
+      rh,
+      rhF,
+      lh,
+      lhF,
+      dyads,
+      dyadsF,
+      tip,
+      isCustom: true
+    };
+    if (input.keySignature) song.keySignature = String(input.keySignature).trim();
+    if (typeof input.lyrics === "string" && input.lyrics.trim()) song.lyrics = input.lyrics.trim();
+    if (typeof input.abcSource === "string" && input.abcSource.trim()) song.abcSource = input.abcSource.trim();
+    if (Array.isArray(input.chordEvents) && input.chordEvents.length > 0) song.chordEvents = input.chordEvents;
+    if (input.createdAt) song.createdAt = input.createdAt;
+    if (input.updatedAt) song.updatedAt = input.updatedAt;
+
+    const validation = validateSongEncoding(song);
+    const filteredErrors = validation.errors.filter(err => !(rhMeasures.length === 1 && err.includes("at least 2 measures")));
+    return {
+      valid: filteredErrors.length === 0,
+      errors: filteredErrors,
+      song
+    };
+  }
+
   return {
     NOTE_NAMES_SHARP,
     NOTE_NAMES_FLAT,
@@ -6030,7 +7384,13 @@
     extractSongMelodySequence,
     extractSongPhrase,
     compareMelodyToSong,
-    rankMatchingSongs
+    rankMatchingSongs,
+    ABC_SAMPLE_PRESETS,
+    parseChordSymbolToPitches,
+    generateAutoFingerings,
+    parseAbcNotation,
+    exportSongToAbc,
+    normalizeCustomSong
   };
 });
 
