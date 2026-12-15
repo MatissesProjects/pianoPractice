@@ -1288,7 +1288,151 @@ console.log("=== Running Piano Education Suite Tests ===");
   console.log("✔ Test 26: 🔍 Milestone 50 Tune Match & Recall Test Engine passed");
 }
 
-console.log("=== ALL 26 EDUCATION SUITE TESTS PASSED SUCCESSFULLY! ===");
+// ==========================================
+// TEST 27: Milestone 57 — Custom Song Studio & ABC 2.1 Notation Engine
+// ==========================================
+{
+  assert.strictEqual(typeof MusicTheory.parseAbcNotation, "function", "parseAbcNotation must be exported");
+  assert.strictEqual(typeof MusicTheory.parseChordSymbolToPitches, "function", "parseChordSymbolToPitches must be exported");
+  assert.strictEqual(typeof MusicTheory.generateAutoFingerings, "function", "generateAutoFingerings must be exported");
+  assert.strictEqual(typeof MusicTheory.exportSongToAbc, "function", "exportSongToAbc must be exported");
+  assert.strictEqual(typeof MusicTheory.normalizeCustomSong, "function", "normalizeCustomSong must be exported");
+  assert.ok(Array.isArray(MusicTheory.ABC_SAMPLE_PRESETS) && MusicTheory.ABC_SAMPLE_PRESETS.length >= 3, "ABC_SAMPLE_PRESETS must have >= 3 sample presets");
+
+  // 27.1 Real-world user ABC song: Belly, Belly, Belly (Hypnotize-Style Hook)
+  // Exercises L:1/16, Q:1/4=94, K:Am, 16th notes/rests, dotted 8th G3, inline slash chords ("Am7", "Dm7/A"),
+  // and resilient recovery of a wrapped lyric continuation line without repeated `w:` prefix.
+  const bellyAbc = [
+    "X:1",
+    "T:Belly, Belly, Belly (Hypnotize-Style Hook)",
+    "M:4/4",
+    "L:1/16",
+    "Q:1/4=94",
+    "K:Am",
+    "\"Am7\"A A z A A z A G E2 G2 A4 |",
+    "w:Bel-ly, belly, bel-ly, can't you see,",
+    "\"Dm7/A\"c c c2 A2 G2 \"Am7\"E2 G2 A4 |",
+    "w:Di-a-rrhe-a is bad for me.",
+    "\"Am7\"A2 A2 c2 A2 G2 E2 A4 |",
+    "w:I can't stop crap-ping for days,",
+    "\"Dm7/A\"c c c A G3 E \"Am7\"G2 A2 A4 |]",
+    "w:Guess that's ",
+    "why I'm stuck, and I'm so drained."
+  ].join("\n");
+
+  const parsedBelly = MusicTheory.parseAbcNotation(bellyAbc);
+  assert.strictEqual(parsedBelly.valid, true, `Belly ABC must parse cleanly (errors: ${parsedBelly.errors.join("; ")})`);
+  assert.strictEqual(parsedBelly.song.title, "Belly, Belly, Belly (Hypnotize-Style Hook)");
+  assert.strictEqual(parsedBelly.song.timeSig, "4/4");
+  assert.strictEqual(parsedBelly.song.tempo, 94);
+  assert.strictEqual(parsedBelly.song.keySignature, "Am");
+  assert.strictEqual(parsedBelly.song.isCustom, true);
+  assert.strictEqual(parsedBelly.meta.measureCount, 4);
+  assert.strictEqual(parsedBelly.meta.noteCount, 33);
+  assert.deepStrictEqual(parsedBelly.meta.chords, ["Am7", "Dm7/A"]);
+
+  // Verify exact RH rhythm tokens (16th notes, 16th rests, dotted 8th G4:0.75)
+  const bellyRhMeasures = parsedBelly.song.rh.split("|").map(s => s.trim().split(/\s+/));
+  assert.strictEqual(bellyRhMeasures.length, 4);
+  assert.strictEqual(bellyRhMeasures[0][0], "A4:0.25");
+  assert.strictEqual(bellyRhMeasures[0][2], "-:0.25", "16th rest z must convert to -:0.25");
+  assert.strictEqual(bellyRhMeasures[3][4], "G4:0.75", "G3 at L:1/16 must convert to dotted eighth G4:0.75");
+
+  // Verify authentic Am7 & Dm7/A chord voicings (no major-7th regex leak, no minor-2nd clash)
+  assert.ok(parsedBelly.song.lh.includes("A2+C3+E3+G3:4"), `Am7 must voice cleanly as A2+C3+E3+G3 (got: ${parsedBelly.song.lh})`);
+  assert.ok(parsedBelly.song.lh.includes("A2+C3+D3+F3:2"), `Dm7/A must preserve /A bass with Dm7 upper tones (got: ${parsedBelly.song.lh})`);
+  assert.strictEqual(parsedBelly.song.chordEvents.length, 6, "All 6 inline chord changes must be captured");
+  assert.strictEqual(parsedBelly.song.chordEvents[1].symbol, "Dm7/A");
+  assert.strictEqual(parsedBelly.song.chordEvents[2].symbol, "Am7");
+  assert.strictEqual(parsedBelly.song.chordEvents[2].startBeat, 2);
+
+  // Verify wrapped lyric continuation line was joined & aligned across all 9 notes of M4
+  const bellyLyricMeasures = parsedBelly.song.lyrics.split("|").map(s => s.trim().split(/\s+/));
+  assert.strictEqual(bellyLyricMeasures.length, 4);
+  assert.strictEqual(bellyLyricMeasures[0][2], "_", "Rest slot in M1 must carry '_' lyric placeholder");
+  assert.deepStrictEqual(bellyLyricMeasures[3], ["Guess", "that's", "why", "I'm", "stuck,", "and", "I'm", "so", "drained."]);
+
+  // Must pass full Song Encoding Validator & buildScoreModel cleanly
+  const bellyValidation = MusicTheory.validateSongEncoding(parsedBelly.song);
+  assert.strictEqual(bellyValidation.valid, true, `Parsed ABC song must pass validateSongEncoding: ${bellyValidation.errors.join("; ")}`);
+  const bellyScore = MusicTheory.buildScoreModel(parsedBelly.song, true, true, false, "song", "song");
+  assert.strictEqual(bellyScore.measures.length, 4);
+  assert.ok(bellyScore.steps.length >= 33);
+
+  // 27.2 Chord Symbol Voicer checks (Major, Minor, Maj7, Min7, Slash, Roots-only)
+  const am7 = MusicTheory.parseChordSymbolToPitches("Am7");
+  const cmaj7 = MusicTheory.parseChordSymbolToPitches("CM7");
+  const cm7 = MusicTheory.parseChordSymbolToPitches("Cm7");
+  const dm7a = MusicTheory.parseChordSymbolToPitches("Dm7/A");
+  const rootsOnly = MusicTheory.parseChordSymbolToPitches("Dm7/A", { bassStyle: "roots" });
+  assert.deepStrictEqual(am7.pitches, ["A2", "C3", "E3", "G3"]);
+  assert.deepStrictEqual(cmaj7.pitches, ["C3", "E3", "G3", "B3"]);
+  assert.deepStrictEqual(cm7.pitches, ["C3", "Eb3", "G3", "Bb3"]);
+  assert.strictEqual(dm7a.bass, "A");
+  assert.deepStrictEqual(rootsOnly.pitches, ["A2"]);
+  assert.strictEqual(MusicTheory.parseChordSymbolToPitches("^Allegro"), null, "Non-chord ABC text annotations must be ignored");
+
+  // 27.3 Key signatures, bar-scoped accidentals, ties, chords [CEG], broken rhythms, triplets & multi-voice V:1/V:2
+  const richAbc = [
+    "X:1",
+    "T:Theory Stress Test",
+    "M:4/4",
+    "L:1/8",
+    "Q:1/4=110",
+    "K:G",
+    "V:1",
+    "F2 =F2 F2 ^C2 | F2 [CEG]2 (3GAG A2- | A2 B>c d4 |]",
+    "V:2",
+    "G,4 D,4 | G,4 C,4 | D,4 G,4 |]"
+  ].join("\n");
+  const richRes = MusicTheory.parseAbcNotation(richAbc);
+  assert.strictEqual(richRes.valid, true, `Rich multi-voice ABC must pass (errors: ${richRes.errors.join("; ")})`);
+  const richRhM = richRes.song.rh.split("|").map(m => m.trim().split(/\s+/));
+  assert.strictEqual(richRhM[0][0], "F#4:1", "K:G must make F sharp automatically");
+  assert.strictEqual(richRhM[0][1], "F4:1", "=F must override key sig to F natural");
+  assert.strictEqual(richRhM[0][2], "F4:1", "Bar-scoped accidental =F must persist within same measure");
+  assert.strictEqual(richRhM[0][3], "C#4:1", "^C must produce C#4");
+  assert.strictEqual(richRhM[1][0], "F#4:1", "Barline must reset accidental back to K:G F#4");
+  assert.strictEqual(richRhM[1][1], "C4+E4+G4:1", "Bracketed chord [CEG]2 must convert to C4+E4+G4:1");
+  assert.strictEqual(richRhM[1][2], "G4:0.33", "Triplet (3GAG must generate 0.33/0.33/0.34 durations");
+  assert.strictEqual(richRhM[1][4], "G4:0.34");
+  assert.ok(richRhM[1][5].endsWith("~"), "Tie A2- into A2 must preserve '~' tie marker");
+  assert.strictEqual(richRhM[2][1], "B4:0.75", "Broken rhythm B>c at L:1/8 must become 0.75 + 0.25");
+  assert.strictEqual(richRhM[2][2], "C5:0.25");
+  assert.ok(richRes.song.lh.includes("G3:2") || richRes.song.lh.includes("G2:2"), "V:2 bass voice must populate LH directly");
+
+  // 27.4 All built-in ABC_SAMPLE_PRESETS must parse and validate cleanly
+  MusicTheory.ABC_SAMPLE_PRESETS.forEach(preset => {
+    const pRes = MusicTheory.parseAbcNotation(preset.abc);
+    assert.strictEqual(pRes.valid, true, `Sample preset '${preset.id}' must be valid: ${pRes.errors.join("; ")}`);
+    assert.strictEqual(MusicTheory.validateSongEncoding(pRes.song).valid, true);
+  });
+
+  // 27.5 ABC Exporter round-trip (built-in song -> ABC -> re-parsed valid song)
+  const songDb = require("../songs.js");
+  const odeSong = songDb.find(s => s.id === "ode-to-joy");
+  const exportedAbc = MusicTheory.exportSongToAbc(odeSong);
+  assert.ok(exportedAbc.includes("T:Ode to Joy") && exportedAbc.includes("w:"), "Exported ABC must include headers and lyrics");
+  const roundTripped = MusicTheory.parseAbcNotation(exportedAbc);
+  assert.strictEqual(roundTripped.valid, true, `Round-tripped Ode to Joy ABC must be valid: ${roundTripped.errors.join("; ")}`);
+  assert.strictEqual(roundTripped.song.rh.split("|").length, odeSong.rh.split("|").length);
+
+  // 27.6 Manual normalizeCustomSong auto-fills LH, dyads, and fingerings from RH-only input
+  const manualRes = MusicTheory.normalizeCustomSong({
+    title: "Quick Sketch",
+    tempo: 100,
+    timeSig: "4/4",
+    rh: "C4:1 D4:1 E4:1 F4:1 | G4:2 E4:2"
+  });
+  assert.strictEqual(manualRes.valid, true, `Manual RH-only song must normalize validly: ${manualRes.errors.join("; ")}`);
+  assert.strictEqual(manualRes.song.isCustom, true);
+  assert.strictEqual(manualRes.song.category, "Custom Songs");
+  assert.ok(manualRes.song.lh && manualRes.song.dyads && manualRes.song.rhF && manualRes.song.lhF && manualRes.song.dyadsF);
+
+  console.log("✔ Test 27: 🎼 Milestone 57 Custom Song Studio & ABC 2.1 Notation Engine passed");
+}
+
+console.log("=== ALL 27 EDUCATION SUITE TESTS PASSED SUCCESSFULLY! ===");
 
 
 

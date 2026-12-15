@@ -739,6 +739,17 @@
     - [x] *Red River Valley* (`red-river-valley`, 4/4, 80 BPM, Harmonic / Dyads)
   - [x] Updated repertoire count assertions (102 → 107) & added explicit phrase/accompaniment checks in `tests/test_education.js` and `tests/test_score_engine.js` — **89/89 tests passing**.
 
+- [x] **Milestone 57: Custom Song Studio & ABC 2.1 Notation Importer (`CUSTOM_SONGS_PLAN.md`)**
+  - [x] **Pure-JS ABC 2.1 Parser, Chord Voicer & Exporter (`theory.js`)**:
+    - [x] Implemented `parseAbcNotation()`, `parseChordSymbolToPitches()`, `generateAutoFingerings()`, `exportSongToAbc()`, `normalizeCustomSong()`, and `ABC_SAMPLE_PRESETS` (100% offline, zero external CDN dependencies, compatible with `abcjs-editor`).
+    - [x] Supports headers (`X:`, `T:`, `C:`, `M:`, `L:`, `Q:`, `K:`, `V:`, `N:`), key signatures & bar-scoped accidentals, 16th/8th/dotted/triplet/broken rhythms, bracketed chords (`[CEG]`), ties (`-`), rests (`z`/`x`/`Z`), multi-voice RH+LH (`V:1`/`V:2`), inline chord symbols & slash bass voicings (e.g. `"Am7"`, `"Dm7/A"`), and synchronized `w:` lyrics with resilient wrapped-line recovery.
+  - [x] **Score Renderer Engraving Upgrades (`js/score-renderer.js`)**:
+    - [x] Added authentic double-hook **16th-rest SVG vector glyphs** (`rest-sixteenth`), explicit beat-positioned **chord symbol badges** (`chordEvents`), and `renderSongPreviewSvg()` for live real-time sheet music preview.
+  - [x] **Custom Song Studio Modal, Persistence & Cross-Module Sync (`js/custom-songs.js`, `index.html`, `styles.css`, `js/catalog.js`, `js/app.js`, `vocal-studio/js/vocal-app.js`, `js/tune-test.js`)**:
+    - [x] Built dual-tab **Custom Song Studio** (`📝 ABC Notation` + `🎹 Manual Editor`) with live SVG sheet music preview, ▶ Audition Preview audio, `.abc`/`.json` import & export, `localStorage` persistence (`piano_custom_songs_v1`), Fork/Edit/Delete actions on cards & toolbar, and instant sync to Repertoire Lab, Vocal Studio Sing-Along (`refreshSongs`), and Tune Test (`refreshSongs`).
+  - [x] **Automated Test Suite (`tests/test_education.js` Test 27, `tests/test_score_engine.js` Test 51)**:
+    - [x] Verified full ABC parsing, chord voicing, wrapped lyric alignment, multi-voice/accidental/triplet/broken-rhythm handling, round-trip ABC export, DOM/CSS integrity, 16th-rest & chord-badge SVG rendering, `localStorage` persistence, and cross-module sync — **91/91 automated tests passing** (51 Score Engine + 27 Education + 13 Vocal Studio).
+
 
 
 

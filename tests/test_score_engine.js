@@ -3307,6 +3307,7 @@ const {
     "js/score-renderer.js",
     "js/playback-practice.js",
     "js/catalog.js",
+    "js/custom-songs.js",
     "js/edu-modes.js",
     "js/games/arcade-engine.js",
     "js/games/connect4.js",
@@ -4413,6 +4414,232 @@ const {
   assertDomIdIntegrity();
 
   console.log("✔ Test 50: 🎤 Milestone 54 Deep Song Sing-Along, Pitch Shifting & Vocal Emotion Analysis Integration passed");
+}
+
+// ==========================================
+// TEST 51: Milestone 57 — Custom Song Studio UI, Storage, 16th Rests & Cross-Module Sync
+// ==========================================
+{
+  const { html, css, scripts } = loadProjectSources();
+  const fs = require("fs");
+  const path = require("path");
+  const vm = require("vm");
+
+  // 51.1 DOM & CSS Integrity for Custom Song Studio Modal & Buttons
+  const requiredCustomIds = [
+    "openCustomSongModalBtn",
+    "catalogAddCustomSongBtn",
+    "sheetEditCustomSongBtn",
+    "customSongModal",
+    "csStudioModalTitle",
+    "csStudioCloseBtn",
+    "csStudioSampleSelect",
+    "csStudioInstrumentSelect",
+    "csStudioBassStyleSelect",
+    "csStudioCategoryInput",
+    "csStudioAbcInput",
+    "csStudioStatusBanner",
+    "csStudioMetaPills",
+    "csStudioPreviewPlayBtn",
+    "csStudioPreviewSvg",
+    "csStudioSaveBtn",
+    "csStudioSavedList",
+    "csStudioSavedCount",
+    "csStudioFileInput",
+    "csStudioImportFileBtn",
+    "csStudioExportJsonBtn",
+    "csManualTitle",
+    "csManualRh",
+    "csManualLh",
+    "csManualDyads",
+    "csManualLyrics"
+  ];
+  requiredCustomIds.forEach(id => {
+    assert.ok(html.includes(`id="${id}"`), `index.html must include Custom Song Studio element #${id}`);
+  });
+
+  [".add-custom-song-btn", ".cs-studio-backdrop", ".cs-studio-dialog", ".cs-studio-abc-textarea", ".cs-studio-preview-stage", ".card-custom-badge"].forEach(cls => {
+    assert.ok(css.includes(cls), `styles.css must style ${cls}`);
+  });
+
+  const customSongsSrc = scripts["js/custom-songs.js"];
+  assert.ok(customSongsSrc && customSongsSrc.length > 1000, "js/custom-songs.js must exist and be loaded by index.html");
+  new Function(customSongsSrc);
+
+  // 51.2 Score Renderer 16th Rest & Explicit Chord Badge Support
+  const rendererSrc = scripts["js/score-renderer.js"];
+  assert.ok(rendererSrc.includes("rest-sixteenth"), "score-renderer.js must render authentic 16th-note rests");
+  assert.ok(rendererSrc.includes("chordEvents"), "score-renderer.js must render explicit ABC chord symbols at beat positions");
+  assert.ok(rendererSrc.includes("function renderSongPreviewSvg"), "score-renderer.js must export renderSongPreviewSvg for live Custom Song Studio preview");
+
+  // 51.3 Headless VM Lifecycle Simulation: ABC Import -> Save -> localStorage -> Preview SVG -> Cross-Module Sync -> Reload -> Delete
+  const storageMap = new Map();
+  const mockLocalStorage = {
+    getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+    setItem: (k, v) => storageMap.set(k, String(v)),
+    removeItem: (k) => storageMap.delete(k)
+  };
+
+  const makeMockEl = (tag = "div") => {
+    const el = {
+      tagName: tag.toUpperCase(),
+      style: {},
+      dataset: {},
+      attributes: {},
+      children: [],
+      classList: {
+        _set: new Set(),
+        add(c) { this._set.add(c); },
+        remove(c) { this._set.delete(c); },
+        toggle(c, f) { if (f) this._set.add(c); else this._set.delete(c); },
+        contains(c) { return this._set.has(c); }
+      },
+      _innerHTML: "",
+      textContent: "",
+      value: "",
+      checked: false,
+      disabled: false,
+      setAttribute(k, v) { this.attributes[k] = String(v); },
+      getAttribute(k) { return this.attributes[k] || null; },
+      appendChild(child) { this.children.push(child); return child; },
+      addEventListener() {},
+      querySelectorAll() { return []; },
+      focus() {},
+      get innerHTML() { return this._innerHTML; },
+      set innerHTML(v) { this._innerHTML = String(v); if (v === "") this.children = []; }
+    };
+    return el;
+  };
+
+  const mockElements = {};
+  requiredCustomIds.concat(["toggleLyrics", "toggleLabelLyrics", "lhStyleSelect", "csStudioAbcPane", "csStudioManualPane", "csStudioClearBtn", "csStudioCancelBtn", "csManualToAbcBtn", "csManualCategory", "csManualTempo", "csManualTimeSig", "csManualInstrument", "csManualTip"]).forEach(id => {
+    mockElements[id] = makeMockEl(id.endsWith("Svg") ? "svg" : "div");
+  });
+
+  const runtimeDb = songDatabase.map(s => ({ ...s }));
+  let vocalRefreshCalls = 0;
+  let tuneRefreshCalls = 0;
+  let loadedSong = null;
+
+  const sandbox = {
+    console,
+    Math,
+    Date,
+    JSON,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    parseInt,
+    parseFloat,
+    isFinite,
+    isNaN,
+    setTimeout,
+    clearTimeout,
+    MusicTheory,
+    buildScoreModel: MusicTheory.buildScoreModel,
+    getDiatonicStep: MusicTheory.getDiatonicStep,
+    getPitchMidiNumber: MusicTheory.pitchToMidi,
+    identifyActiveChord: MusicTheory.identifyActiveChord,
+    getRomanNumeralAnalysis: MusicTheory.getRomanNumeralAnalysis,
+    localStorage: mockLocalStorage,
+    songDatabase: runtimeDb,
+    currentSong: runtimeDb[0],
+    loadSong: (s) => { loadedSong = s; sandbox.currentSong = s; },
+    renderFilterPills: () => {},
+    applyCatalogFilters: () => {},
+    populateDropdown: () => {},
+    renderCatalog: () => {},
+    document: {
+      getElementById: (id) => mockElements[id] || null,
+      querySelectorAll: () => [],
+      createElementNS: (_ns, tag) => makeMockEl(tag),
+      createElement: (tag) => makeMockEl(tag)
+    },
+    _pianoVocalStudioInstance: {
+      refreshSongs: (songs) => { vocalRefreshCalls++; assert.ok(Array.isArray(songs)); }
+    },
+    TuneTestLab: {
+      refreshSongs: () => { tuneRefreshCalls++; }
+    }
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  // Load score-renderer + custom-songs into sandbox
+  vm.runInNewContext(rendererSrc, sandbox);
+  vm.runInNewContext(customSongsSrc, sandbox);
+  sandbox.initCustomSongStudio();
+
+  // Paste user's exact Belly, Belly, Belly ABC into studio and trigger live parse + save
+  mockElements.csStudioAbcInput.value = [
+    "X:1",
+    "T:Belly, Belly, Belly (Hypnotize-Style Hook)",
+    "M:4/4",
+    "L:1/16",
+    "Q:1/4=94",
+    "K:Am",
+    "\"Am7\"A A z A A z A G E2 G2 A4 |",
+    "w:Bel-ly, belly, bel-ly, can't you see,",
+    "\"Dm7/A\"c c c2 A2 G2 \"Am7\"E2 G2 A4 |",
+    "w:Di-a-rrhe-a is bad for me.",
+    "\"Am7\"A2 A2 c2 A2 G2 E2 A4 |",
+    "w:I can't stop crap-ping for days,",
+    "\"Dm7/A\"c c c A G3 E \"Am7\"G2 A2 A4 |]",
+    "w:Guess that's ",
+    "why I'm stuck, and I'm so drained."
+  ].join("\n");
+
+  sandbox.CustomSongStudio.runLiveAbcParse();
+
+  // Inspect live preview SVG children for 16th rests and explicit chord symbols
+  const collectNodes = (node, acc = []) => {
+    acc.push(node);
+    (node.children || []).forEach(c => collectNodes(c, acc));
+    return acc;
+  };
+  const svgNodes = collectNodes(mockElements.csStudioPreviewSvg);
+  assert.ok(svgNodes.some(n => (n.attributes.class || "").includes("rest-sixteenth")), "Live preview SVG must render 16th-rest vector glyphs");
+  assert.ok(svgNodes.some(n => n.textContent === "Am7") && svgNodes.some(n => n.textContent === "Dm7/A"), "Live preview SVG must render explicit Am7 and Dm7/A chord labels");
+  assert.ok(svgNodes.some(n => n.textContent === "drained."), "Live preview SVG must render synced lyrics including wrapped continuation line");
+
+  // Save & practice custom song
+  const saved = sandbox.CustomSongStudio.handleSaveCurrentSong();
+  assert.ok(saved && saved.isCustom, "handleSaveCurrentSong must return saved custom song");
+  assert.strictEqual(runtimeDb.length, 108, "Runtime songDatabase must expand cleanly from 107 -> 108");
+  assert.strictEqual(loadedSong.id, saved.id, "Newly saved custom song must be loaded immediately");
+  assert.strictEqual(mockElements.toggleLyrics.checked, true, "Lyrics toggle must auto-enable for custom song with lyrics");
+  assert.strictEqual(mockElements.lhStyleSelect.value, "song", "LH Style must switch to 'song' when ABC provides chord symbols");
+  assert.ok(vocalRefreshCalls >= 1 && tuneRefreshCalls >= 1, "Saving a custom song must sync both Vocal Studio and Tune Test");
+
+  // Verify persistence across simulated page reload (re-hydration)
+  const storedRaw = mockLocalStorage.getItem("piano_custom_songs_v1");
+  assert.ok(storedRaw && storedRaw.includes("Belly, Belly, Belly"), "Custom song must persist in localStorage under piano_custom_songs_v1");
+  runtimeDb.pop(); // simulate fresh built-in 107 array on reload
+  assert.strictEqual(runtimeDb.length, 107);
+  sandbox.CustomSongStudio.hydrateCustomSongsIntoDatabase();
+  assert.strictEqual(runtimeDb.length, 108, "Hydrating from localStorage must restore persisted custom songs");
+
+  // Verify Vocal Studio adapter can parse the saved custom song cleanly
+  const VocalExercises = require(path.join(__dirname, "..", "vocal-studio", "js", "vocal-exercises.js"));
+  const mergedVocal = VocalExercises.mergeVocalSongCatalog(runtimeDb);
+  assert.ok(mergedVocal.some(s => s.id === saved.id), "Vocal Studio merged catalog must include saved custom song");
+  const parsedVocalCustom = VocalExercises.parseVocalSong(saved, { rangeLowMidi: 48, rangeHighMidi: 72 });
+  assert.ok(parsedVocalCustom && parsedVocalCustom.notes.length >= 30, "Vocal Studio must parse custom ABC song melody & accompaniment cleanly");
+
+  // Verify deletion restores clean 107-song baseline
+  const deleted = sandbox.CustomSongStudio.deleteCustomSong(saved.id);
+  assert.strictEqual(deleted, true);
+  assert.strictEqual(runtimeDb.length, 107, "Deleting custom song must restore built-in 107-song catalog");
+
+  assertValidProjectScripts("Test 51");
+  assertDomIdIntegrity();
+
+  console.log("✔ Test 51: 🎼 Milestone 57 Custom Song Studio UI, Persistence, 16th Rests & Cross-Module Sync passed");
 }
 
 console.log("=== ALL SCORE ENGINE & BASS CLEF ALIGNMENT TESTS PASSED! ===");
