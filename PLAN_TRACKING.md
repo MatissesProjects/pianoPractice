@@ -769,6 +769,24 @@
   - [x] **Automated Verification (`vocal-studio/tests/test_bounds_and_theory.js` Test 5)**:
     - [x] Verified Deep Bass classification, sweet-spot tessitura dropping for Bass/Baritone, 4s hum voice estimation, song ranking, and standalone zero-upward-dependency audit — **93/93 automated tests passing**.
 
+- [x] **Milestone 60: Multi-Track Vocal Recorder & Layered Harmony Mixer (`vocal-studio/MULTITRACK_PLAN.md`)**
+  - [x] **Multi-Track Session & Stereo Mixdown Engine (`vocal-studio/js/vocal-multitrack.js`, `vocal-audio.js`)**:
+    - [x] Implemented `MultiTrackSession` supporting up to 8 vocal layers (`Lead`, `Harmony L/R`, `Deep Bass/Octave`, `Vocal Double`, `Ad-Lib`) with exclusive recording arm, Mute/Solo/Overdub filtering, equal-power stereo panning, per-track volume & OLA pitch shift (`-12..+12 st`), anti-clip headroom soft-limiting, and 16-bit Stereo WAV mixdown export.
+    - [x] Added synchronized Web Audio multi-track playback (`playMultiTrackMix`) & overdubbing while monitoring existing vocal layers + piano accompaniment.
+  - [x] **DAW Rack UI (`vocal-studio/js/vocal-app.js`, `vocal-studio/styles.css`, `vocal-studio/index.html`, `index.html`)**:
+    - [x] Built channel strips with Arm, editable track names, waveform previews, Mute/Solo, Volume, Pan, Pitch Shift, Audition, individual `.wav` download, Clear, and Remove controls.
+
+- [x] **Milestone 61: Music Retiming & Automatic Vocal Alignment Engine (`vocal-studio/RETIME_ALIGN_PLAN.md`)**
+  - [x] **Pure-JS Timing Analysis, Auto-Alignment & Pitch-Preserving WSOLA DSP (`vocal-studio/js/vocal-multitrack.js`)**:
+    - [x] Added pitch-agnostic 10ms RMS + onset-flux envelope extraction (`extractEnergyEnvelope`) and synthetic song melody grid envelopes (`buildSongActivityEnvelope`) so harmonies at different pitches match cleanly.
+    - [x] Added 3 automatic alignment modes: **Shift Offset Sync** (`estimateBestOffsetMs` with parabolic sub-frame refinement), **Joint Tempo + Shift Match** (`estimateTempoAndOffset`), and **VocALign-Style Elastic Phrase Match** (`computeElasticWarpMap` via Sakoe-Chiba banded DTW).
+    - [x] Added **Auto-Match Music to Vocal** (`estimateBackingRetimeForTrack` / `autoMatchBackingToTrack`) to automatically retime the piano backing (`offsetMs` + `tempoScale`) to a singer's natural vocal take.
+    - [x] Implemented pitch-preserving WSOLA time-stretching & piece-wise elastic warping (`warpPcmWSOLA`, `timeStretchPcmWSOLA`, `renderProcessedTrackPcm`) unified across live Web Audio playback (`playMultiTrackMix`) and offline stereo WAV export (`exportMultiTrackWav`).
+  - [x] **DAW Shared Timeline & Retiming Studio UI (`vocal-studio/js/vocal-app.js`, `vocal-studio/styles.css`)**:
+    - [x] Added Master Auto-Align & Retime bar (Sync Target: Guide Track vs Song Piano Grid, Mode selector, **✨ Auto-Match All**, **🎹 Match Music to Guide**, Reset), **🎹 Piano Backing Retime Strip** (`-50/-10/+10/+50ms`, ms input, `0.75x–1.25x` tempo slider), shared time ruler, **pointer-draggable waveform clips**, per-track `★ Guide`, `✨ Auto-Sync`, ms nudges, pitch-preserving `Speed` slider (`0.75x–1.35x`), and inline **⚓ Elastic Warp Anchor Editor**.
+  - [x] **Automated Verification (`vocal-studio/tests/test_multitrack.js`, `vocal-studio/tests/test_bounds_and_theory.js`, `tests/test_score_engine.js` Test 52)**:
+    - [x] Verified Track CRUD, stereo panning, anti-clipping, WSOLA pitch preservation (`< 15 cents` via `PitchEngine`), cross-harmony start-offset recovery (`-240ms / +180ms`), joint 1.10x tempo+shift recovery, non-linear rubato elastic DTW improvement, auto-matching piano backing to a slower/delayed vocal take, standalone zero-upward-dependency audit, and host integration — **101/101 automated tests passing**.
+
 
 
 

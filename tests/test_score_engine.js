@@ -4651,6 +4651,36 @@ const {
   console.log("✔ Test 51: 🎼 Milestone 57 Custom Song Studio UI, Persistence, 16th Rests & Cross-Module Sync passed");
 }
 
+// ============================================================================
+// TEST 52: Milestone 60-61 Multi-Track Vocal Recorder, Auto-Align & Music Retime Integration
+// ============================================================================
+{
+  const fs = require("fs");
+  const path = require("path");
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  const standaloneHtml = fs.readFileSync(path.join(__dirname, "..", "vocal-studio", "index.html"), "utf8");
+  assert.ok(html.includes('src="vocal-studio/js/vocal-multitrack.js"'), "index.html must load vocal-multitrack.js");
+  assert.ok(standaloneHtml.includes('src="js/vocal-multitrack.js"'), "vocal-studio/index.html must load js/vocal-multitrack.js");
+  assert.ok(
+    html.indexOf('vocal-audio.js') < html.indexOf('vocal-multitrack.js') &&
+    html.indexOf('vocal-multitrack.js') < html.indexOf('vocal-app.js'),
+    "vocal-multitrack.js must load after vocal-audio.js and before vocal-app.js"
+  );
+
+  const VocalMultiTrack = require(path.join(__dirname, "..", "vocal-studio", "js", "vocal-multitrack.js"));
+  const session = new VocalMultiTrack.MultiTrackSession({ initDefaultTracks: true });
+  const added = session.addTrack({ role: "harmony_l" });
+  assert.strictEqual(added.ok, true);
+  assert.strictEqual(typeof session.autoAlignTrackToReference, "function");
+  assert.strictEqual(typeof session.autoAlignAllTracks, "function");
+  assert.strictEqual(typeof session.autoMatchBackingToTrack, "function");
+  assert.strictEqual(typeof VocalMultiTrack.warpPcmWSOLA, "function");
+
+  assertValidProjectScripts("Test 52");
+  assertDomIdIntegrity();
+  console.log("✔ Test 52: 🎛️ Milestone 60-61 Multi-Track Vocal Studio, Auto-Align & Music Retiming Integration passed");
+}
+
 console.log("=== ALL SCORE ENGINE & BASS CLEF ALIGNMENT TESTS PASSED! ===");
 
 
