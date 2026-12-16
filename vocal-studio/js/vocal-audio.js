@@ -52,6 +52,7 @@
       this._recordingStopResolvers = [];
       this.playbackAudioEl = null;
       this.activeBufferSource = null;
+      this.activeMultiTrackSources = [];
       this.backingReplayTimers = [];
       this.isRecordingVoice = false;
 
@@ -271,8 +272,7 @@
       return Promise.resolve(this.lastRecordingBlob);
     }
 
-    async decodeLastRecordingPcm() {
-      const blob = await this.ensureRecordingFinalized();
+    async decodeBlobToPcm(blob) {
       if (!blob || typeof blob.arrayBuffer !== "function") return null;
       try {
         const ctx = this.ensureAudioContext();
@@ -291,6 +291,11 @@
       } catch (e) {
         return null;
       }
+    }
+
+    async decodeLastRecordingPcm() {
+      const blob = await this.ensureRecordingFinalized();
+      return this.decodeBlobToPcm(blob);
     }
 
     /**
@@ -403,7 +408,20 @@
       return exported;
     }
 
+    stopMultiTrackPlayback() {
+      if (this.activeMultiTrackSources && this.activeMultiTrackSources.length) {
+        this.activeMultiTrackSources.forEach(entry => {
+          try { entry.src.stop(); } catch (e) {}
+          try { entry.src.disconnect(); } catch (e) {}
+          try { if (entry.gain) entry.gain.disconnect(); } catch (e) {}
+          try { if (entry.panner) entry.panner.disconnect(); } catch (e) {}
+        });
+        this.activeMultiTrackSources = [];
+      }
+    }
+
     stopVoicePlayback() {
+      this.stopMultiTrackPlayback();
       if (this.playbackAudioEl) {
         try { this.playbackAudioEl.pause(); this.playbackAudioEl.currentTime = 0; } catch (e) {}
       }
@@ -415,6 +433,158 @@
         this.backingReplayTimers.forEach(t => clearTimeout(t));
         this.backingReplayTimers = [];
       }
+    }
+
+    /**
+     * Plays back multiple recorded vocal tracks simultaneously in tight Web Audio sync
+     * (with per-track WSOLA retiming/elastic warp, millisecond offset, volume, stereo pan,
+     * and OLA pitch shift) plus optional retimed piano backing chords.
+     */
+    async playMultiTrackMix(tracks, parsedSong = null, options = {}) {
+      if (!options.keepRecording) {
+        if (this.isRecordingVoice) this.stopVoiceRecording();
+      }
+      this.stopVoicePlayback();
+
+      const list = Array.isArray(tracks) ? tracks.filter(Boolean) : [];
+      if (!list.length) return { ok: false, startedCount: 0, maxDurationSec: 0 };
+
+      const ctx = this.ensureAudioContext();
+      const outBus = this.synthLimiter || ctx.destination;
+      const mtApi = options.multiTrackApi || (typeof window !== "undefined" && window.VocalStudioModules && window.VocalStudioModules.VocalMultiTrack) || null;
+
+      // Ensure PCM is decoded for every track before scheduling so all tracks start on the exact same sample!
+      const prepared = [];
+      for (let i = 0; i < list.length; i++) {
+        const trk = list[i];
+        let channels = trk.pcmChannels;
+        let sr = trk.sampleRate || ctx.sampleRate || 44100;
+        if ((!channels || !channels.length) && trk.blob) {
+          const decoded = await this.decodeBlobToPcm(trk.blob);
+          if (decoded && decoded.channels && decoded.channels.length) {
+            channels = decoded.channels;
+            sr = decoded.sampleRate || sr;
+            trk.pcmChannels = channels;
+            trk.sampleRate = sr;
+            trk.durationSec = decoded.durationSec;
+          }
+        }
+        if (channels && channels.length && channels[0] && channels[0].length) {
+          prepared.push({ trk, channels, sr });
+        }
+      }
+
+      if (!prepared.length) return { ok: false, startedCount: 0, maxDurationSec: 0 };
+
+      const startAt = ctx.currentTime + 0.04;
+      let maxDurationSec = 0;
+
+      prepared.forEach(({ trk, channels, sr }) => {
+        let chL = null;
+        let chR = null;
+        let isStereo = false;
+        let startDelaySec = 0;
+
+        if (mtApi && typeof mtApi.renderProcessedTrackPcm === "function") {
+          const rendered = mtApi.renderProcessedTrackPcm(trk, sr, { bakePositiveOffset: false });
+          if (rendered && rendered.left && rendered.left.length) {
+            chL = rendered.left;
+            chR = rendered.right;
+            isStereo = rendered.isStereo;
+            startDelaySec = rendered.startDelaySec || 0;
+          }
+        }
+
+        if (!chL) {
+          const shift = typeof trk.pitchShift === "number" && isFinite(trk.pitchShift)
+            ? Math.max(-12, Math.min(12, Math.round(trk.pitchShift)))
+            : 0;
+          chL = channels[0];
+          chR = channels.length > 1 ? channels[1] : chL;
+          isStereo = (chR !== chL);
+          if (shift !== 0 && VocalExpression && typeof VocalExpression.pitchShiftPcmOLA === "function") {
+            chL = VocalExpression.pitchShiftPcmOLA(chL, shift, sr);
+            chR = isStereo ? VocalExpression.pitchShiftPcmOLA(chR, shift, sr) : chL;
+          }
+          const offsetSec = (Number(trk.offsetMs) || 0) / 1000;
+          if (offsetSec > 0) {
+            startDelaySec = offsetSec;
+          } else if (offsetSec < 0) {
+            const trim = Math.min(chL.length, Math.round(Math.abs(offsetSec) * sr));
+            chL = chL.subarray(trim);
+            chR = isStereo ? chR.subarray(trim) : chL;
+          }
+        }
+
+        if (!chL || !chL.length) return;
+
+        const chCount = isStereo ? 2 : 1;
+        const frameLen = chL.length;
+        const audioBuf = ctx.createBuffer(chCount, frameLen, sr);
+        audioBuf.copyToChannel(chL, 0);
+        if (isStereo) audioBuf.copyToChannel(chR, 1);
+
+        const src = ctx.createBufferSource();
+        src.buffer = audioBuf;
+
+        const gainNode = ctx.createGain();
+        const vol = typeof trk.volume === "number" && isFinite(trk.volume) ? Math.max(0, Math.min(1.5, trk.volume)) : 1.0;
+        gainNode.gain.value = vol;
+
+        let panner = null;
+        if (typeof ctx.createStereoPanner === "function") {
+          panner = ctx.createStereoPanner();
+          panner.pan.value = typeof trk.pan === "number" && isFinite(trk.pan) ? Math.max(-1, Math.min(1, trk.pan)) : 0;
+          src.connect(gainNode);
+          gainNode.connect(panner);
+          panner.connect(outBus);
+        } else {
+          src.connect(gainNode);
+          gainNode.connect(outBus);
+        }
+
+        const entry = { src, gain: gainNode, panner, trackId: trk.id };
+        this.activeMultiTrackSources.push(entry);
+        src.onended = () => {
+          const idx = this.activeMultiTrackSources.indexOf(entry);
+          if (idx >= 0) this.activeMultiTrackSources.splice(idx, 1);
+          try { src.disconnect(); gainNode.disconnect(); if (panner) panner.disconnect(); } catch (e) {}
+        };
+        src.start(startAt + startDelaySec);
+        maxDurationSec = Math.max(maxDurationSec, startDelaySec + frameLen / sr);
+      });
+
+      if (options.includeBacking && parsedSong && Array.isArray(parsedSong.accompaniment)) {
+        const backingTiming = options.backingTiming || {};
+        const backingTempoScale = Math.max(0.65, Math.min(1.5, Number(
+          options.backingTempoScale !== undefined ? options.backingTempoScale : (backingTiming.tempoScale || 1.0)
+        ) || 1.0));
+        const backingOffsetMs = Math.round(Number(
+          options.backingOffsetMs !== undefined ? options.backingOffsetMs : (backingTiming.offsetMs || 0)
+        ) || 0);
+        const bpm = Math.max(30, (options.bpm || parsedSong.tempo || 96) * backingTempoScale);
+        const startBeat = typeof options.startBeat === "number" ? options.startBeat : 0;
+        const endBeat = typeof options.endBeat === "number" ? options.endBeat : (parsedSong.totalBeats || 0);
+        const a4Hz = options.a4Hz || 440;
+        const detuneCents = options.detuneCents || 0;
+        const backingSemitones = typeof options.backingSemitones === "number" ? options.backingSemitones : 0;
+        const msPerBeat = 60000 / bpm;
+
+        parsedSong.accompaniment.forEach(ev => {
+          if (ev.onsetBeat < startBeat - 0.01 || (endBeat > startBeat && ev.onsetBeat > endBeat + 0.05)) return;
+          const rawDelayMs = Math.round((ev.onsetBeat - startBeat) * msPerBeat) + backingOffsetMs + 40;
+          if (rawDelayMs < -120) return; // Chord already passed due to negative backing offset
+          const delayMs = Math.max(0, rawDelayMs);
+          const durSec = Math.max(0.22, (ev.beats * 60) / bpm * 0.92);
+          const shiftedMidis = ev.midis.map(m => m + backingSemitones);
+          const tId = setTimeout(() => {
+            this.playAccompanimentChord(shiftedMidis, durSec, { a4Hz, detuneCents });
+          }, delayMs);
+          this.backingReplayTimers.push(tId);
+        });
+      }
+
+      return { ok: true, startedCount: prepared.length, maxDurationSec };
     }
 
     async playLastVoiceRecording(options = {}) {

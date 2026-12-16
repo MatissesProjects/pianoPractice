@@ -13,6 +13,7 @@
         VocalExpression: require("./vocal-expression.js"),
         VocalExercises: require("./vocal-exercises.js"),
         VocalAudio: require("./vocal-audio.js"),
+        VocalMultiTrack: require("./vocal-multitrack.js"),
         VocalVisualizer: require("./vocal-visualizer.js")
       }
     : (root.VocalStudioModules || {});
@@ -384,6 +385,83 @@
 
             <div style="font-size:0.8rem; color:var(--vs-muted); margin-bottom:0.55rem;" data-vs="songMetaText">Pick a song and click Sing Along — blocks scroll toward the playhead!</div>
 
+            <!-- MULTI-TRACK VOCAL RECORDER & LAYERED HARMONY MIXER (Milestone 60) -->
+            <div class="vs-mt-rack" data-vs="mtRack">
+              <div class="vs-mt-header">
+                <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                  <strong style="font-size:0.86rem; color:#f8fafc;">🎛️ Multi-Track Vocal Studio</strong>
+                  <span class="vs-hw-pill" data-vs="mtSummaryPill">1 / 8 Tracks • Armed: Lead Vocal</span>
+                </div>
+                <div class="vs-controls-row" style="margin-bottom:0; gap:0.4rem;">
+                  <select class="vs-select" data-vs="mtRoleSelect" style="padding:0.26rem 0.5rem; font-size:0.75rem;" aria-label="New Track Role Preset">
+                    <option value="harmony_l">Harmony Left</option>
+                    <option value="harmony_r">Harmony Right</option>
+                    <option value="bass_oct">Deep Bass / Octave</option>
+                    <option value="double">Vocal Double</option>
+                    <option value="adlib">Ad-Lib / Backing</option>
+                    <option value="lead">Lead Vocal</option>
+                  </select>
+                  <button type="button" class="vs-btn vs-btn-sm vs-btn-primary" data-vs="mtAddTrackBtn" title="Add a new vocal track layer (up to 8)">➕ Add Track</button>
+                  <button type="button" class="vs-btn vs-btn-sm vs-btn-record" data-vs="mtRecordArmedBtn" title="Record / overdub directly onto the armed track while listening to other layers">⏺ Overdub Armed</button>
+                  <button type="button" class="vs-btn vs-btn-sm" data-vs="mtPlayAllMixBtn" title="Play all unmuted vocal tracks synced with piano backing">▶ Play All + Piano</button>
+                  <button type="button" class="vs-btn vs-btn-sm" data-vs="mtPlayVocalsBtn" title="Play all unmuted vocal tracks together (a cappella)">🎤 Vocals Only</button>
+                  <button type="button" class="vs-btn vs-btn-sm" data-vs="mtStopAllBtn" title="Stop multi-track playback or overdub">⏹ Stop</button>
+                  <button type="button" class="vs-btn vs-btn-sm vs-btn-download" data-vs="mtDownloadMixBtn" title="Download all unmuted vocal tracks + piano backing as a stereo .wav mix">⬇️ Full Mix (.wav)</button>
+                  <button type="button" class="vs-btn vs-btn-sm vs-btn-download" data-vs="mtDownloadVocalsBtn" title="Download all unmuted vocal tracks mixed together (vocals only .wav)">⬇️ Vocals Mix (.wav)</button>
+                </div>
+              </div>
+              <div class="vs-mt-subbar">
+                <label style="font-size:0.74rem; color:var(--vs-muted); display:inline-flex; align-items:center; gap:0.3rem;">
+                  <input type="checkbox" data-vs="mtOverdubMonitorCheck" checked> 🎧 Hear other unmuted tracks while recording / singing along
+                </label>
+                <span style="font-size:0.72rem; color:#94a3b8;">Tip: Click <strong>🔴 Arm</strong> to overdub, drag waveforms left/right to nudge timing, or click <strong>✨ Auto-Match All</strong>!</span>
+              </div>
+              <!-- MUSIC RETIMING & AUTOMATIC VOCAL ALIGNMENT BAR (Milestone 61) -->
+              <div class="vs-mt-retime-bar" data-vs="mtRetimeBar">
+                <div class="vs-mt-retime-group">
+                  <strong style="font-size:0.75rem; color:#e2e8f0;">⏱️ Auto-Align & Retime:</strong>
+                  <select class="vs-select vs-mt-compact-sel" data-vs="mtSyncTargetSelect" title="What to align your vocal takes against" aria-label="Timing Sync Target">
+                    <option value="reference">Match to Guide Track (★)</option>
+                    <option value="song">Match to Song Piano Grid</option>
+                  </select>
+                  <select class="vs-select vs-mt-compact-sel" data-vs="mtAlignModeSelect" title="Automatic alignment algorithm" aria-label="Alignment Mode">
+                    <option value="elastic">Elastic Match (Phrase Warp)</option>
+                    <option value="tempo">Tempo + Shift Match</option>
+                    <option value="offset">Shift Offset Only</option>
+                  </select>
+                  <button type="button" class="vs-btn vs-btn-sm vs-mt-auto-btn" data-vs="mtAutoAlignAllBtn" title="Automatically align all recorded vocal tracks to match the Guide Track or Song Piano Grid">✨ Auto-Match All</button>
+                  <button type="button" class="vs-btn vs-btn-sm" data-vs="mtAutoMatchMusicBtn" title="Automatically retime the piano backing track (offset + tempo) to follow your Guide Vocal's natural timing">🎹 Match Music to Guide</button>
+                  <button type="button" class="vs-btn vs-btn-sm" data-vs="mtResetAllTimingBtn" title="Reset timing offsets, tempo stretches, and warp anchors on all tracks and piano backing">↺ Reset Timing</button>
+                </div>
+                <div class="vs-mt-backing-row" data-vs="mtBackingStrip">
+                  <div class="vs-mt-backing-left">
+                    <span class="vs-mt-backing-badge">🎹 Music / Piano</span>
+                    <span class="vs-mt-dur-pill" data-vs="mtBackingBpmPill">96 BPM</span>
+                  </div>
+                  <div class="vs-mt-backing-lane">
+                    <div class="vs-mt-backing-clip" data-vs="mtBackingClip" style="left:0%; width:100%;">
+                      <span data-vs="mtBackingClipText">Song Accompaniment Grid</span>
+                    </div>
+                  </div>
+                  <div class="vs-mt-backing-controls">
+                    <button type="button" class="vs-mt-nudge-btn" data-vs="mtBackingNudgeM50" title="Pull piano backing 50ms earlier">-50</button>
+                    <button type="button" class="vs-mt-nudge-btn" data-vs="mtBackingNudgeM10" title="Pull piano backing 10ms earlier">-10</button>
+                    <input type="number" class="vs-mt-ms-input" data-vs="mtBackingOffsetInput" value="0" step="10" min="-10000" max="10000" title="Piano backing offset in milliseconds" aria-label="Piano Backing Offset Milliseconds">
+                    <span class="vs-mt-unit">ms</span>
+                    <button type="button" class="vs-mt-nudge-btn" data-vs="mtBackingNudgeP10" title="Delay piano backing 10ms later">+10</button>
+                    <button type="button" class="vs-mt-nudge-btn" data-vs="mtBackingNudgeP50" title="Delay piano backing 50ms later">+50</button>
+                    <label class="vs-mt-slider-lbl" title="Retime Piano Accompaniment Tempo (0.75x - 1.25x)">
+                      <span data-vs="mtBackingTempoVal">1.00x</span>
+                      <input type="range" min="75" max="125" step="1" value="100" data-vs="mtBackingTempoSlider" style="width:62px;">
+                    </label>
+                    <button type="button" class="vs-mt-nudge-btn" data-vs="mtBackingResetBtn" title="Reset Piano Backing Timing">↺</button>
+                  </div>
+                </div>
+                <div class="vs-mt-ruler" data-vs="mtTimelineRuler"></div>
+              </div>
+              <div class="vs-mt-track-list" data-vs="mtTrackList"></div>
+            </div>
+
             <!-- Deep Post-Song Performance & Emotion Report -->
             <div class="vs-report-box" data-vs="songReportBox" style="display:none;"></div>
 
@@ -647,6 +725,9 @@
     const settings = loadSettings();
     const songHistory = loadSongHistory();
     const audio = new M.VocalAudio.VocalAudioEngine({ audioContext: options.audioContext });
+    const multiTrack = (M.VocalMultiTrack && typeof M.VocalMultiTrack.MultiTrackSession === "function")
+      ? new M.VocalMultiTrack.MultiTrackSession({ initDefaultTracks: true })
+      : null;
     audio.noiseGateRms = settings.noiseGateRms;
     audio.rawMusicMode = settings.rawMusicMode;
     audio.setMicGain(settings.micGain || 1.6);
@@ -730,7 +811,15 @@
       songSamples: [],
       songLastReport: null,
       replayVoiceShift: 0,
-      lastExpression: null
+      lastExpression: null,
+
+      // Multi-Track Vocal Recorder, Auto-Align & Retime state
+      mtOverdubMonitor: true,
+      mtOverdubRecording: false,
+      mtRecordingTargetId: null,
+      mtSyncTarget: "reference",
+      mtAlignMode: "elastic",
+      mtOpenWarpTrackId: null
     };
 
     function showAlert(msg) {
@@ -1173,6 +1262,7 @@
       }
       updatePitchShiftDeckUI();
       updateKaraokeBanner(null, null);
+      if (typeof renderMultiTrackRack === "function") renderMultiTrackRack();
     }
 
     function populateWizardPresets() {
@@ -1334,8 +1424,9 @@
 
     function finishSongSession() {
       state.songPlaying = false;
-      audio.stopVoiceRecording();
+      audio.stopMultiTrackPlayback();
       audio.stopAllSynthVoices();
+      captureRecordingIntoArmedTrack();
       const report = (M.VocalExpression && typeof M.VocalExpression.analyzePerformanceExpression === "function")
         ? M.VocalExpression.analyzePerformanceExpression(state.songSamples, state.parsedSong, getBounds())
         : M.VocalBounds.summarizeVocalSession(state.songSamples, getBounds());
@@ -1507,7 +1598,7 @@
         } else {
           // Start voice recording right when singing begins (so replay aligns cleanly with backing chords!)
           if (audio.isMicActive && !audio.isRecordingVoice && !state.songLoopEnabled) {
-            audio.startVoiceRecording();
+            beginArmedTrackRecording({ startOverdubPlayback: true, withPianoBacking: false });
           }
 
           // Trigger warm piano accompaniment chords (`lh` + `dyads`)
@@ -2118,7 +2209,7 @@
       state.songSamples = [];
       state.replayVoiceShift = 0;
       if (audio.isMicActive && state.songCountInBeats === 0) {
-        audio.startVoiceRecording();
+        beginArmedTrackRecording({ startOverdubPlayback: true, withPianoBacking: false });
       }
       const box = q("songReportBox");
       if (box) box.style.display = "none";
@@ -2128,9 +2219,772 @@
       if (state.songPlaying || state.songSamples.length) finishSongSession();
       else {
         state.songPlaying = false;
-        audio.stopVoiceRecording();
+        if (audio.isRecordingVoice || state.mtOverdubRecording) {
+          state.mtOverdubRecording = false;
+          captureRecordingIntoArmedTrack();
+        }
         audio.stopAllSynthVoices();
       }
+    });
+
+    // ------------------------------------------------------------------------
+    // MULTI-TRACK VOCAL RECORDER & LAYERED HARMONY MIXER CONTROLLER
+    // ------------------------------------------------------------------------
+    function formatPanLabel(pan) {
+      const pct = Math.round((Number(pan) || 0) * 100);
+      if (Math.abs(pct) < 5) return "C";
+      return pct < 0 ? `L${Math.abs(pct)}` : `R${pct}`;
+    }
+
+    function formatOffsetMsLabel(ms) {
+      const n = Math.round(Number(ms) || 0);
+      if (n === 0) return "0ms";
+      return `${n > 0 ? "+" : ""}${n}ms`;
+    }
+
+    function renderWaveformSvgHtml(peaks, color, warpPoints, effectiveDurSec) {
+      const bars = (Array.isArray(peaks) && peaks.length) ? peaks : [];
+      if (!bars.length) {
+        return `<div class="vs-mt-wave-empty">Empty slot — click <strong>▶ Sing Along</strong> or <strong>⏺ Overdub</strong> to record</div>`;
+      }
+      const w = 240;
+      const h = 28;
+      const step = w / bars.length;
+      const rects = bars.map((p, i) => {
+        const bh = Math.max(2, Math.round(p * (h - 4)));
+        const y = Math.round((h - bh) / 2);
+        return `<rect x="${(i * step + 0.6).toFixed(1)}" y="${y}" width="${Math.max(1.8, step - 1.4).toFixed(1)}" height="${bh}" rx="1" fill="${escapeHtml(color || "#38bdf8")}" opacity="0.88" />`;
+      }).join("");
+      let anchorDots = "";
+      if (Array.isArray(warpPoints) && warpPoints.length >= 2 && effectiveDurSec > 0) {
+        anchorDots = warpPoints.map(wp => {
+          const cx = Math.max(2, Math.min(w - 2, (wp.targetSec / effectiveDurSec) * w));
+          return `<circle cx="${cx.toFixed(1)}" cy="4" r="2.2" fill="#fbbf24" stroke="#0f172a" stroke-width="0.7" />`;
+        }).join("");
+      }
+      return `<svg class="vs-mt-wave-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${rects}${anchorDots}</svg>`;
+    }
+
+    async function ensureTracksPcmDecoded(tracks) {
+      const list = Array.isArray(tracks) ? tracks : [];
+      for (let i = 0; i < list.length; i++) {
+        const trk = list[i];
+        if (trk && (!trk.pcmChannels || !trk.pcmChannels.length) && trk.blob) {
+          const decoded = await audio.decodeBlobToPcm(trk.blob);
+          if (decoded && decoded.channels && decoded.channels.length) {
+            trk.pcmChannels = decoded.channels;
+            trk.sampleRate = decoded.sampleRate;
+            trk.durationSec = decoded.durationSec;
+            if (M.VocalMultiTrack && typeof M.VocalMultiTrack.extractWaveformPeaks === "function") {
+              trk.waveformPeaks = M.VocalMultiTrack.extractWaveformPeaks(decoded.channels, 48);
+            }
+          }
+        }
+      }
+    }
+
+    function getActiveSongBpm() {
+      return Math.max(40, (state.parsedSong ? state.parsedSong.tempo : 96) * state.songSpeed);
+    }
+
+    function beginArmedTrackRecording(opts = {}) {
+      if (!audio.isMicActive) return false;
+      let targetTrack = multiTrack ? multiTrack.getArmedTrack() : null;
+      if (multiTrack && !targetTrack) {
+        const added = multiTrack.addTrack({ role: "lead", armed: true });
+        targetTrack = added && added.track ? added.track : null;
+      }
+      state.mtRecordingTargetId = targetTrack ? targetTrack.id : null;
+
+      if (opts.startOverdubPlayback && state.mtOverdubMonitor && multiTrack) {
+        const otherTracks = multiTrack.getAudibleTracks({ excludeArmedForOverdub: true });
+        const bt = multiTrack.backingTiming || { offsetMs: 0, tempoScale: 1.0 };
+        if (otherTracks.length > 0) {
+          audio.playMultiTrackMix(otherTracks, opts.withPianoBacking ? state.parsedSong : null, {
+            keepRecording: true,
+            includeBacking: Boolean(opts.withPianoBacking && state.songBackingEnabled),
+            bpm: getActiveSongBpm(),
+            startBeat: state.songSectionStartBeat,
+            endBeat: state.songSectionEndBeat,
+            a4Hz: settings.a4Hz,
+            detuneCents: state.songDetuneCents,
+            backingTiming: bt,
+            multiTrackApi: M.VocalMultiTrack
+          });
+        } else if (opts.withPianoBacking && state.songBackingEnabled && state.parsedSong) {
+          const effBpm = Math.max(30, getActiveSongBpm() * (bt.tempoScale || 1.0));
+          const msPerBeat = 60000 / effBpm;
+          const bOff = bt.offsetMs || 0;
+          (state.parsedSong.accompaniment || []).forEach(ev => {
+            if (ev.onsetBeat < state.songSectionStartBeat - 0.01 || ev.onsetBeat > state.songSectionEndBeat + 0.05) return;
+            const rawDelayMs = Math.round((ev.onsetBeat - state.songSectionStartBeat) * msPerBeat) + bOff;
+            if (rawDelayMs < -120) return;
+            const delayMs = Math.max(0, rawDelayMs);
+            const durSec = Math.max(0.22, (ev.beats * 60) / effBpm * 0.92);
+            const tId = setTimeout(() => {
+              audio.playAccompanimentChord(ev.midis, durSec, { a4Hz: settings.a4Hz, detuneCents: state.songDetuneCents });
+            }, delayMs);
+            audio.backingReplayTimers.push(tId);
+          });
+        }
+      }
+
+      const started = audio.startVoiceRecording();
+      renderMultiTrackRack();
+      return started;
+    }
+
+    async function captureRecordingIntoArmedTrack() {
+      const blob = await audio.ensureRecordingFinalized();
+      if (!blob || !multiTrack) {
+        renderMultiTrackRack();
+        return null;
+      }
+      let target = state.mtRecordingTargetId ? multiTrack.getTrack(state.mtRecordingTargetId) : multiTrack.getArmedTrack();
+      if (!target) {
+        const added = multiTrack.addTrack({ role: "lead", armed: true });
+        target = added && added.track ? added.track : null;
+      }
+      if (!target) return null;
+
+      const decoded = await audio.decodeBlobToPcm(blob);
+      multiTrack.setTrackRecording(target.id, {
+        blob,
+        mimeType: blob.type || audio.lastRecordingMimeType || "audio/webm",
+        pcmChannels: decoded ? decoded.channels : null,
+        sampleRate: decoded ? decoded.sampleRate : 44100,
+        durationSec: decoded ? decoded.durationSec : 0,
+        songId: state.parsedSong ? state.parsedSong.id : null,
+        songTitle: state.parsedSong ? state.parsedSong.title : ""
+      });
+      renderMultiTrackRack();
+      return target;
+    }
+
+    async function triggerMultiTrackDownload(includeBacking = true) {
+      if (!multiTrack || !M.VocalMultiTrack) return { ok: false, error: "Multi-track engine unavailable." };
+      const audible = multiTrack.getAudibleTracks();
+      if (!audible.length) {
+        showAlert("Record at least one unmuted vocal track first before downloading your multi-track mix.");
+        return { ok: false, error: "No audible tracks." };
+      }
+
+      showAlert(includeBacking ? `Mixing ${audible.length} vocal track(s) + piano backing (.wav)…` : `Mixing ${audible.length} vocal track(s) (.wav)…`);
+      await ensureTracksPcmDecoded(audible);
+
+      const exported = M.VocalMultiTrack.exportMultiTrackWav(audible, state.parsedSong, {
+        includeBacking: Boolean(includeBacking && state.parsedSong),
+        filenameBase: state.parsedSong ? state.parsedSong.title : "multitrack-vocals",
+        bpm: getActiveSongBpm(),
+        startBeat: state.songSectionStartBeat,
+        endBeat: state.songSectionEndBeat,
+        a4Hz: settings.a4Hz,
+        detuneCents: state.songDetuneCents,
+        backingVolume: state.songBackingEnabled ? audio.backingVolume : 0,
+        backingTiming: multiTrack.backingTiming
+      });
+
+      if (!exported.ok || !exported.blob) {
+        showAlert(exported.error || "Unable to export multi-track WAV.");
+        return exported;
+      }
+
+      if (typeof document !== "undefined" && typeof URL !== "undefined" && URL.createObjectURL) {
+        const url = URL.createObjectURL(exported.blob);
+        try {
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = exported.filename;
+          a.style.display = "none";
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+        } finally {
+          setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) {} }, 1500);
+        }
+      }
+      showAlert(`✓ Downloaded ${exported.filename} (${exported.trackCount} track${exported.trackCount === 1 ? "" : "s"}, ${exported.durationSec.toFixed(1)}s stereo WAV)`);
+      return exported;
+    }
+
+    async function runAutoAlignForTrack(trackId) {
+      if (!multiTrack) return { ok: false, error: "Multi-track engine unavailable." };
+      await ensureTracksPcmDecoded(multiTrack.tracks);
+      const res = multiTrack.autoAlignTrackToReference(trackId, {
+        mode: state.mtAlignMode,
+        syncTarget: state.mtSyncTarget,
+        parsedSong: state.parsedSong,
+        bpm: getActiveSongBpm(),
+        startBeat: state.songSectionStartBeat,
+        endBeat: state.songSectionEndBeat
+      });
+      if (res && res.ok) {
+        const trk = multiTrack.getTrack(trackId);
+        showAlert(`✨ Aligned "${trk ? trk.name : "Track"}": ${trk ? trk.alignSummary : "Synced!"}`);
+      } else {
+        showAlert((res && res.error) || "Unable to auto-align track.");
+      }
+      renderMultiTrackRack();
+      return res;
+    }
+
+    async function runAutoAlignAllTracks() {
+      if (!multiTrack) return { ok: false, error: "Multi-track engine unavailable." };
+      await ensureTracksPcmDecoded(multiTrack.tracks);
+      const res = multiTrack.autoAlignAllTracks({
+        mode: state.mtAlignMode,
+        syncTarget: state.mtSyncTarget,
+        parsedSong: state.parsedSong,
+        bpm: getActiveSongBpm(),
+        startBeat: state.songSectionStartBeat,
+        endBeat: state.songSectionEndBeat
+      });
+      if (res && res.ok) {
+        const modeLabel = state.mtAlignMode === "elastic" ? "Elastic Phrase Warp" : (state.mtAlignMode === "tempo" ? "Tempo + Shift" : "Shift Offset");
+        showAlert(`✨ Auto-matched ${res.alignedCount} vocal track${res.alignedCount === 1 ? "" : "s"} (${modeLabel})!`);
+      } else {
+        showAlert((res && res.error) || "Record at least 2 vocal tracks (or pick Song Piano Grid) to auto-match.");
+      }
+      renderMultiTrackRack();
+      return res;
+    }
+
+    async function runAutoMatchBackingToGuide() {
+      if (!multiTrack) return { ok: false, error: "Multi-track engine unavailable." };
+      if (!state.parsedSong) {
+        showAlert("Select a song first to retime the piano backing track.");
+        return { ok: false, error: "No song selected." };
+      }
+      await ensureTracksPcmDecoded(multiTrack.tracks);
+      const refTrk = multiTrack.getReferenceTrack();
+      const res = multiTrack.autoMatchBackingToTrack(refTrk ? refTrk.id : null, state.parsedSong, {
+        bpm: getActiveSongBpm(),
+        startBeat: state.songSectionStartBeat,
+        endBeat: state.songSectionEndBeat
+      });
+      if (res && res.ok) {
+        showAlert(`🎹 Retimed Piano Backing: ${res.summary}`);
+      } else {
+        showAlert((res && res.error) || "Unable to match piano backing to vocal track.");
+      }
+      renderMultiTrackRack();
+      return res;
+    }
+
+    function renderMultiTrackRack() {
+      if (!multiTrack) return;
+      const listEl = q("mtTrackList");
+      const summaryPill = q("mtSummaryPill");
+      const recBtn = q("mtRecordArmedBtn");
+      const summary = multiTrack.getSummary();
+      const baseBpm = getActiveSongBpm();
+      const metrics = typeof multiTrack.computeTimelineMetrics === "function"
+        ? multiTrack.computeTimelineMetrics(state.parsedSong, baseBpm)
+        : { timelineDurationSec: 12, backing: { leftPct: 0, widthPct: 100 }, clips: [] };
+
+      if (summaryPill) {
+        const armedText = summary.armedTrackName ? ` • Armed: ${summary.armedTrackName}` : " • No Track Armed";
+        const refText = summary.referenceTrackName ? ` • ★ Guide: ${summary.referenceTrackName}` : "";
+        summaryPill.textContent = `${summary.recordedTracks}/${summary.totalTracks} Recorded${armedText}${refText}`;
+      }
+      if (recBtn) {
+        const isRec = Boolean(state.mtOverdubRecording || (audio.isRecordingVoice && !state.songPlaying));
+        recBtn.textContent = isRec ? "⏹ Stop Overdub" : "⏺ Overdub Armed";
+        recBtn.classList.toggle("is-recording", isRec);
+      }
+
+      // Sync Backing Timing Strip & Shared Time Ruler
+      const bt = multiTrack.backingTiming || { offsetMs: 0, tempoScale: 1.0, summary: "" };
+      const bBpmPill = q("mtBackingBpmPill");
+      if (bBpmPill) {
+        const effBpm = Math.round(baseBpm * (bt.tempoScale || 1.0));
+        bBpmPill.textContent = Math.abs((bt.tempoScale || 1.0) - 1.0) >= 0.005
+          ? `${effBpm} BPM (${bt.tempoScale.toFixed(2)}x)`
+          : `${effBpm} BPM`;
+      }
+      const bOffInput = q("mtBackingOffsetInput");
+      if (bOffInput && document.activeElement !== bOffInput) {
+        bOffInput.value = String(Math.round(bt.offsetMs || 0));
+      }
+      const bTempoSlider = q("mtBackingTempoSlider");
+      if (bTempoSlider) bTempoSlider.value = String(Math.round((bt.tempoScale || 1.0) * 100));
+      const bTempoVal = q("mtBackingTempoVal");
+      if (bTempoVal) bTempoVal.textContent = `${(bt.tempoScale || 1.0).toFixed(2)}x`;
+      const bClip = q("mtBackingClip");
+      if (bClip) {
+        bClip.style.left = `${metrics.backing.leftPct}%`;
+        bClip.style.width = `${Math.max(8, metrics.backing.widthPct)}%`;
+      }
+      const bClipText = q("mtBackingClipText");
+      if (bClipText) {
+        const songName = state.parsedSong ? state.parsedSong.title : "Song Piano Backing";
+        bClipText.textContent = bt.summary ? `${songName} — ${bt.summary}` : `${songName} (${formatOffsetMsLabel(bt.offsetMs)}, ${(bt.tempoScale || 1.0).toFixed(2)}x)`;
+      }
+
+      const rulerEl = q("mtTimelineRuler");
+      if (rulerEl) {
+        const total = metrics.timelineDurationSec || 10;
+        const marks = [0, 0.25, 0.5, 0.75, 1.0].map(f => `<span>${(total * f).toFixed(1)}s</span>`).join("");
+        rulerEl.innerHTML = `<span class="vs-mt-ruler-lbl">Timeline (${total.toFixed(1)}s)</span><div class="vs-mt-ruler-ticks">${marks}</div><span class="vs-mt-ruler-hint">↔ Drag clips to slide timing</span>`;
+      }
+
+      if (!listEl) return;
+      if (!multiTrack.tracks.length) {
+        listEl.innerHTML = `<div class="vs-mt-empty-rack">All vocal tracks removed. Click <strong>➕ Add Track</strong> above to create a new vocal track!</div>`;
+        return;
+      }
+
+      const shiftOptionsHtml = (curShift) => {
+        const opts = [];
+        for (let s = -12; s <= 12; s++) {
+          const lbl = s === 0 ? "0 st" : `${s > 0 ? "+" : ""}${s} st`;
+          opts.push(`<option value="${s}"${s === curShift ? " selected" : ""}>${lbl}</option>`);
+        }
+        return opts.join("");
+      };
+
+      const clipMap = {};
+      (metrics.clips || []).forEach(c => { clipMap[c.trackId] = c; });
+
+      listEl.innerHTML = multiTrack.tracks.map((trk, idx) => {
+        const hasAudio = Boolean(trk.blob || (trk.pcmChannels && trk.pcmChannels.length));
+        const clip = clipMap[trk.id] || { leftPct: 0, widthPct: 100, effectiveDurSec: trk.durationSec || 0 };
+        const durText = hasAudio ? `${(clip.effectiveDurSec || trk.durationSec || 0).toFixed(1)}s` : (trk.armed ? "Armed" : "Empty");
+        const isActivelyRec = Boolean(trk.armed && audio.isRecordingVoice);
+        const offsetMs = Math.round(trk.offsetMs || 0);
+        const tempoScale = Number(trk.tempoScale || 1.0);
+        const warpPts = Array.isArray(trk.warpPoints) ? trk.warpPoints : [];
+        const hasTimingEdits = offsetMs !== 0 || Math.abs(tempoScale - 1.0) >= 0.005 || warpPts.length >= 2;
+        const warpOpen = state.mtOpenWarpTrackId === trk.id;
+
+        const waveInner = hasAudio
+          ? `<div class="vs-mt-clip${hasTimingEdits ? " is-retimed" : ""}" data-mt-drag-clip="${escapeHtml(trk.id)}" style="left:${clip.leftPct}%; width:${clip.widthPct}%; border-color:${escapeHtml(trk.color)};" title="Drag left/right to retime start offset (${formatOffsetMsLabel(offsetMs)})">
+               ${renderWaveformSvgHtml(trk.waveformPeaks, trk.color, warpPts, clip.effectiveDurSec || trk.durationSec || 1)}
+             </div>`
+          : `<div class="vs-mt-wave-empty">Empty slot — click <strong>▶ Sing Along</strong> or <strong>⏺ Overdub</strong> to record</div>`;
+
+        let warpDrawerHtml = "";
+        if (warpOpen) {
+          const anchorRows = warpPts.length
+            ? warpPts.map((wp, wi) => `
+                <span class="vs-mt-warp-chip">
+                  <span>${wp.srcSec.toFixed(2)}s → ${wp.targetSec.toFixed(2)}s</span>
+                  <button type="button" class="vs-mt-warp-del" data-mt-warp-del="${escapeHtml(trk.id)}" data-mt-warp-idx="${wi}" title="Remove anchor">✕</button>
+                </span>`).join("")
+            : `<span style="font-size:0.7rem; color:#94a3b8;">No elastic warp anchors yet. Click <strong>✨ Sync</strong> above or add a manual anchor below!</span>`;
+          const midSec = ((trk.durationSec || 4) / 2).toFixed(2);
+          warpDrawerHtml = `
+            <div class="vs-mt-warp-drawer">
+              <div class="vs-mt-warp-head">
+                <strong>⚓ Elastic Warp Anchors (${warpPts.length})</strong>
+                <div class="vs-mt-warp-add">
+                  <label>Source (s) <input type="number" step="0.05" min="0" value="${midSec}" class="vs-mt-ms-input" data-mt-warp-src="${escapeHtml(trk.id)}"></label>
+                  <span>→</span>
+                  <label>Target (s) <input type="number" step="0.05" min="0" value="${midSec}" class="vs-mt-ms-input" data-mt-warp-tgt="${escapeHtml(trk.id)}"></label>
+                  <button type="button" class="vs-btn vs-btn-sm" data-mt-warp-add="${escapeHtml(trk.id)}">➕ Add Anchor</button>
+                  <button type="button" class="vs-btn vs-btn-sm" data-mt-warp-clear="${escapeHtml(trk.id)}"${warpPts.length ? "" : " disabled"}>🧹 Clear Warps</button>
+                </div>
+              </div>
+              <div class="vs-mt-warp-chips">${anchorRows}</div>
+            </div>
+          `;
+        }
+
+        return `
+          <div class="vs-mt-strip${trk.armed ? " is-armed" : ""}${trk.muted ? " is-muted" : ""}${isActivelyRec ? " is-recording" : ""}${trk.isReference ? " is-reference" : ""}" style="border-left-color:${escapeHtml(trk.color)};" data-mt-strip="${escapeHtml(trk.id)}">
+            <div class="vs-mt-strip-main">
+              <div class="vs-mt-strip-left">
+                <span class="vs-mt-track-num">${idx + 1}</span>
+                <button type="button" class="vs-mt-arm-btn${trk.armed ? " active" : ""}" data-mt-arm="${escapeHtml(trk.id)}" title="Arm this track for the next recording / Sing Along take">🔴</button>
+                <button type="button" class="vs-mt-ref-btn${trk.isReference ? " active" : ""}" data-mt-ref="${escapeHtml(trk.id)}" title="Set as Master Timing Guide Track (★)">★</button>
+                <input type="text" class="vs-mt-name-input" value="${escapeHtml(trk.name)}" data-mt-name="${escapeHtml(trk.id)}" aria-label="Track Name" maxlength="36">
+                <span class="vs-mt-dur-pill">${escapeHtml(durText)}</span>
+              </div>
+              <div class="vs-mt-wave-wrap" data-mt-lane="${escapeHtml(trk.id)}">
+                ${waveInner}
+              </div>
+              <div class="vs-mt-controls">
+                <button type="button" class="vs-mt-ms-btn vs-mt-mute-btn${trk.muted ? " active" : ""}" data-mt-mute="${escapeHtml(trk.id)}" title="Mute track">M</button>
+                <button type="button" class="vs-mt-ms-btn vs-mt-solo-btn${trk.solo ? " active" : ""}" data-mt-solo="${escapeHtml(trk.id)}" title="Solo track">S</button>
+                <label class="vs-mt-slider-lbl" title="Track Volume">
+                  <span>Vol</span>
+                  <input type="range" min="0" max="150" step="5" value="${Math.round(trk.volume * 100)}" data-mt-vol="${escapeHtml(trk.id)}" style="width:54px;">
+                </label>
+                <label class="vs-mt-slider-lbl" title="Stereo Pan (Left / Center / Right)">
+                  <span data-mt-pan-lbl="${escapeHtml(trk.id)}">${formatPanLabel(trk.pan)}</span>
+                  <input type="range" min="-100" max="100" step="5" value="${Math.round(trk.pan * 100)}" data-mt-pan="${escapeHtml(trk.id)}" style="width:50px;">
+                </label>
+                <select class="vs-select vs-mt-shift-sel" data-mt-shift="${escapeHtml(trk.id)}" title="Per-Track Pitch Shift (semitones)">
+                  ${shiftOptionsHtml(trk.pitchShift || 0)}
+                </select>
+                <button type="button" class="vs-btn vs-btn-sm" data-mt-play="${escapeHtml(trk.id)}" title="Audition just this track"${hasAudio ? "" : " disabled"}>▶</button>
+                <button type="button" class="vs-btn vs-btn-sm vs-btn-download" data-mt-dl="${escapeHtml(trk.id)}" title="Download this individual vocal track (.wav)"${hasAudio ? "" : " disabled"}>⬇️</button>
+                <button type="button" class="vs-btn vs-btn-sm" data-mt-clear="${escapeHtml(trk.id)}" title="Clear recorded audio (keep track slot)"${hasAudio ? "" : " disabled"}>🧹</button>
+                <button type="button" class="vs-btn vs-btn-sm vs-mt-remove-btn" data-mt-remove="${escapeHtml(trk.id)}" title="Remove this vocal track">🗑️</button>
+              </div>
+            </div>
+            <div class="vs-mt-timing-row">
+              <div class="vs-mt-timing-left">
+                <button type="button" class="vs-btn vs-btn-sm vs-mt-sync-btn" data-mt-autosync="${escapeHtml(trk.id)}" title="Automatically match this track's timing to the active Guide Track or Song Piano Grid"${hasAudio ? "" : " disabled"}>✨ Auto-Sync</button>
+                <button type="button" class="vs-mt-nudge-btn" data-mt-nudge="${escapeHtml(trk.id)}" data-mt-delta="-50" title="Shift 50ms earlier"${hasAudio ? "" : " disabled"}>-50</button>
+                <button type="button" class="vs-mt-nudge-btn" data-mt-nudge="${escapeHtml(trk.id)}" data-mt-delta="-10" title="Shift 10ms earlier"${hasAudio ? "" : " disabled"}>-10</button>
+                <input type="number" class="vs-mt-ms-input" value="${offsetMs}" step="10" min="-10000" max="10000" data-mt-offset-input="${escapeHtml(trk.id)}" aria-label="Track Offset Milliseconds" title="Track start offset (ms)"${hasAudio ? "" : " disabled"}>
+                <span class="vs-mt-unit">ms</span>
+                <button type="button" class="vs-mt-nudge-btn" data-mt-nudge="${escapeHtml(trk.id)}" data-mt-delta="10" title="Shift 10ms later"${hasAudio ? "" : " disabled"}>+10</button>
+                <button type="button" class="vs-mt-nudge-btn" data-mt-nudge="${escapeHtml(trk.id)}" data-mt-delta="50" title="Shift 50ms later"${hasAudio ? "" : " disabled"}>+50</button>
+                <label class="vs-mt-slider-lbl" title="Pitch-Preserving WSOLA Speed / Time-Stretch (0.75x - 1.35x)">
+                  <span>Speed</span>
+                  <input type="range" min="75" max="135" step="1" value="${Math.round(tempoScale * 100)}" data-mt-tempo="${escapeHtml(trk.id)}" style="width:62px;"${hasAudio ? "" : " disabled"}>
+                  <span data-mt-tempo-lbl="${escapeHtml(trk.id)}">${tempoScale.toFixed(2)}x</span>
+                </label>
+                <button type="button" class="vs-mt-nudge-btn${warpOpen || warpPts.length >= 2 ? " active" : ""}" data-mt-warp-toggle="${escapeHtml(trk.id)}" title="Inspect or manually add/remove elastic warp anchor points"${hasAudio ? "" : " disabled"}>⚓ Warp${warpPts.length >= 2 ? ` (${warpPts.length})` : ""}</button>
+                <button type="button" class="vs-mt-nudge-btn" data-mt-reset-timing="${escapeHtml(trk.id)}" title="Reset this track's timing to 0ms / 1.00x"${hasTimingEdits ? "" : " disabled"}>↺</button>
+              </div>
+              <div class="vs-mt-timing-status">
+                ${trk.alignSummary ? `<span class="vs-mt-align-pill">${escapeHtml(trk.alignSummary)}</span>` : (trk.isReference ? `<span class="vs-mt-guide-pill">★ Timing Guide</span>` : `<span style="font-size:0.68rem; color:#64748b;">Original timing</span>`)}
+              </div>
+            </div>
+            ${warpDrawerHtml}
+          </div>
+        `;
+      }).join("");
+
+      listEl.querySelectorAll("[data-mt-arm]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          multiTrack.armTrack(btn.dataset.mtArm);
+          renderMultiTrackRack();
+        });
+      });
+      listEl.querySelectorAll("[data-mt-ref]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          multiTrack.setReferenceTrack(btn.dataset.mtRef);
+          renderMultiTrackRack();
+        });
+      });
+      listEl.querySelectorAll("[data-mt-name]").forEach(inp => {
+        inp.addEventListener("change", () => {
+          multiTrack.renameTrack(inp.dataset.mtName, inp.value);
+          renderMultiTrackRack();
+        });
+      });
+      listEl.querySelectorAll("[data-mt-mute]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const t = multiTrack.getTrack(btn.dataset.mtMute);
+          if (t) multiTrack.updateTrackMix(t.id, { muted: !t.muted });
+          renderMultiTrackRack();
+        });
+      });
+      listEl.querySelectorAll("[data-mt-solo]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const t = multiTrack.getTrack(btn.dataset.mtSolo);
+          if (t) multiTrack.updateTrackMix(t.id, { solo: !t.solo });
+          renderMultiTrackRack();
+        });
+      });
+      listEl.querySelectorAll("[data-mt-vol]").forEach(sl => {
+        sl.addEventListener("input", () => {
+          multiTrack.updateTrackMix(sl.dataset.mtVol, { volume: Number(sl.value) / 100 });
+        });
+      });
+      listEl.querySelectorAll("[data-mt-pan]").forEach(sl => {
+        sl.addEventListener("input", () => {
+          const panVal = Number(sl.value) / 100;
+          multiTrack.updateTrackMix(sl.dataset.mtPan, { pan: panVal });
+          const lbl = listEl.querySelector(`[data-mt-pan-lbl="${sl.dataset.mtPan}"]`);
+          if (lbl) lbl.textContent = formatPanLabel(panVal);
+        });
+      });
+      listEl.querySelectorAll("[data-mt-shift]").forEach(sel => {
+        sel.addEventListener("change", () => {
+          multiTrack.updateTrackMix(sel.dataset.mtShift, { pitchShift: parseInt(sel.value, 10) || 0 });
+        });
+      });
+      listEl.querySelectorAll("[data-mt-autosync]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          await runAutoAlignForTrack(btn.dataset.mtAutosync);
+        });
+      });
+      listEl.querySelectorAll("[data-mt-nudge]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const delta = parseInt(btn.dataset.mtDelta, 10) || 0;
+          multiTrack.nudgeTrackOffset(btn.dataset.mtNudge, delta);
+          renderMultiTrackRack();
+        });
+      });
+      listEl.querySelectorAll("[data-mt-offset-input]").forEach(inp => {
+        inp.addEventListener("change", () => {
+          multiTrack.updateTrackTiming(inp.dataset.mtOffsetInput, { offsetMs: parseInt(inp.value, 10) || 0 });
+          renderMultiTrackRack();
+        });
+      });
+      listEl.querySelectorAll("[data-mt-tempo]").forEach(sl => {
+        sl.addEventListener("input", () => {
+          const sc = Number(sl.value) / 100;
+          multiTrack.updateTrackTiming(sl.dataset.mtTempo, { tempoScale: sc, warpPoints: [], alignMode: "manual" });
+          const lbl = listEl.querySelector(`[data-mt-tempo-lbl="${sl.dataset.mtTempo}"]`);
+          if (lbl) lbl.textContent = `${sc.toFixed(2)}x`;
+        });
+        sl.addEventListener("change", () => {
+          renderMultiTrackRack();
+        });
+      });
+      listEl.querySelectorAll("[data-mt-warp-toggle]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const id = btn.dataset.mtWarpToggle;
+          state.mtOpenWarpTrackId = (state.mtOpenWarpTrackId === id) ? null : id;
+          renderMultiTrackRack();
+        });
+      });
+      listEl.querySelectorAll("[data-mt-warp-add]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const id = btn.dataset.mtWarpAdd;
+          const srcInp = listEl.querySelector(`[data-mt-warp-src="${id}"]`);
+          const tgtInp = listEl.querySelector(`[data-mt-warp-tgt="${id}"]`);
+          const srcSec = parseFloat(srcInp ? srcInp.value : "0") || 0;
+          const tgtSec = parseFloat(tgtInp ? tgtInp.value : "0") || 0;
+          multiTrack.addWarpPoint(id, tgtSec, srcSec);
+          renderMultiTrackRack();
+        });
+      });
+      listEl.querySelectorAll("[data-mt-warp-del]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const id = btn.dataset.mtWarpDel;
+          const idx = parseInt(btn.dataset.mtWarpIdx, 10);
+          if (!isNaN(idx)) multiTrack.removeWarpPoint(id, idx);
+          renderMultiTrackRack();
+        });
+      });
+      listEl.querySelectorAll("[data-mt-warp-clear]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          multiTrack.updateTrackTiming(btn.dataset.mtWarpClear, { warpPoints: [], alignMode: "manual" });
+          renderMultiTrackRack();
+        });
+      });
+      listEl.querySelectorAll("[data-mt-reset-timing]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          multiTrack.resetTrackTiming(btn.dataset.mtResetTiming);
+          renderMultiTrackRack();
+        });
+      });
+      // Drag-to-slide waveform clips horizontally on the shared timeline!
+      listEl.querySelectorAll("[data-mt-drag-clip]").forEach(clipEl => {
+        clipEl.addEventListener("pointerdown", (e) => {
+          const trackId = clipEl.dataset.mtDragClip;
+          const trk = multiTrack.getTrack(trackId);
+          const laneEl = clipEl.parentElement;
+          if (!trk || !laneEl || typeof window === "undefined") return;
+          const laneRect = laneEl.getBoundingClientRect ? laneEl.getBoundingClientRect() : { width: 240 };
+          const laneW = Math.max(80, laneRect.width || 240);
+          const startX = e.clientX;
+          const initialOffsetMs = Math.round(trk.offsetMs || 0);
+          const timelineDurMs = (metrics.timelineDurationSec || 10) * 1000;
+          clipEl.classList.add("is-dragging");
+
+          const onMove = (ev) => {
+            const dx = ev.clientX - startX;
+            const deltaMs = Math.round((dx / laneW) * timelineDurMs / 5) * 5;
+            const nextOffset = Math.max(-10000, Math.min(10000, initialOffsetMs + deltaMs));
+            multiTrack.updateTrackTiming(trackId, { offsetMs: nextOffset });
+            const offInp = listEl.querySelector(`[data-mt-offset-input="${trackId}"]`);
+            if (offInp) offInp.value = String(nextOffset);
+            const nextLeftPct = Math.max(0, Math.min(96, (Math.max(0, nextOffset) / timelineDurMs) * 100));
+            clipEl.style.left = `${nextLeftPct.toFixed(2)}%`;
+          };
+          const onUp = () => {
+            clipEl.classList.remove("is-dragging");
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            renderMultiTrackRack();
+          };
+          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointerup", onUp);
+        });
+      });
+      listEl.querySelectorAll("[data-mt-play]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const t = multiTrack.getTrack(btn.dataset.mtPlay);
+          if (!t) return;
+          showAlert("");
+          await audio.playMultiTrackMix([t], null, { includeBacking: false, multiTrackApi: M.VocalMultiTrack });
+        });
+      });
+      listEl.querySelectorAll("[data-mt-dl]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const t = multiTrack.getTrack(btn.dataset.mtDl);
+          if (!t || !M.VocalMultiTrack) return;
+          await ensureTracksPcmDecoded([t]);
+          const exp = M.VocalMultiTrack.exportMultiTrackWav([t], null, {
+            includeBacking: false,
+            filenameBase: `${state.parsedSong ? state.parsedSong.title : "vocal"}-${t.name}`
+          });
+          if (exp && exp.ok && exp.blob && typeof document !== "undefined" && typeof URL !== "undefined" && URL.createObjectURL) {
+            const url = URL.createObjectURL(exp.blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = exp.filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) {} }, 1500);
+            showAlert(`✓ Downloaded ${exp.filename}`);
+          }
+        });
+      });
+      listEl.querySelectorAll("[data-mt-clear]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          multiTrack.clearTrackAudio(btn.dataset.mtClear);
+          renderMultiTrackRack();
+        });
+      });
+      listEl.querySelectorAll("[data-mt-remove]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          multiTrack.removeTrack(btn.dataset.mtRemove);
+          if (state.mtOpenWarpTrackId === btn.dataset.mtRemove) state.mtOpenWarpTrackId = null;
+          renderMultiTrackRack();
+        });
+      });
+    }
+
+    q("mtSyncTargetSelect")?.addEventListener("change", (e) => {
+      state.mtSyncTarget = e.target.value === "song" ? "song" : "reference";
+    });
+    q("mtAlignModeSelect")?.addEventListener("change", (e) => {
+      state.mtAlignMode = e.target.value || "elastic";
+    });
+    q("mtAutoAlignAllBtn")?.addEventListener("click", async () => {
+      await runAutoAlignAllTracks();
+    });
+    q("mtAutoMatchMusicBtn")?.addEventListener("click", async () => {
+      await runAutoMatchBackingToGuide();
+    });
+    q("mtResetAllTimingBtn")?.addEventListener("click", () => {
+      if (!multiTrack) return;
+      multiTrack.tracks.forEach(t => multiTrack.resetTrackTiming(t.id));
+      multiTrack.resetBackingTiming();
+      showAlert("↺ Reset all vocal track and piano backing timing to original.");
+      renderMultiTrackRack();
+    });
+    const nudgeBacking = (deltaMs) => {
+      if (!multiTrack) return;
+      const cur = multiTrack.backingTiming ? multiTrack.backingTiming.offsetMs : 0;
+      multiTrack.updateBackingTiming({ offsetMs: cur + deltaMs, mode: "manual", summary: "" });
+      renderMultiTrackRack();
+    };
+    q("mtBackingNudgeM50")?.addEventListener("click", () => nudgeBacking(-50));
+    q("mtBackingNudgeM10")?.addEventListener("click", () => nudgeBacking(-10));
+    q("mtBackingNudgeP10")?.addEventListener("click", () => nudgeBacking(10));
+    q("mtBackingNudgeP50")?.addEventListener("click", () => nudgeBacking(50));
+    q("mtBackingOffsetInput")?.addEventListener("change", (e) => {
+      if (!multiTrack) return;
+      multiTrack.updateBackingTiming({ offsetMs: parseInt(e.target.value, 10) || 0, mode: "manual", summary: "" });
+      renderMultiTrackRack();
+    });
+    q("mtBackingTempoSlider")?.addEventListener("input", (e) => {
+      if (!multiTrack) return;
+      const sc = Number(e.target.value) / 100;
+      multiTrack.updateBackingTiming({ tempoScale: sc, mode: "manual", summary: "" });
+      const valEl = q("mtBackingTempoVal");
+      if (valEl) valEl.textContent = `${sc.toFixed(2)}x`;
+      renderMultiTrackRack();
+    });
+    q("mtBackingResetBtn")?.addEventListener("click", () => {
+      if (!multiTrack) return;
+      multiTrack.resetBackingTiming();
+      renderMultiTrackRack();
+    });
+
+    q("mtAddTrackBtn")?.addEventListener("click", () => {
+      if (!multiTrack) return;
+      const roleSel = q("mtRoleSelect");
+      const role = roleSel ? roleSel.value : undefined;
+      const res = multiTrack.addTrack({ role, armed: true });
+      if (!res.ok) {
+        showAlert(res.error || "Maximum track limit reached.");
+      } else {
+        showAlert(`➕ Added & armed "${res.track.name}" — ready to record or overdub!`);
+      }
+      renderMultiTrackRack();
+    });
+
+    q("mtOverdubMonitorCheck")?.addEventListener("change", (e) => {
+      state.mtOverdubMonitor = Boolean(e.target.checked);
+    });
+
+    q("mtRecordArmedBtn")?.addEventListener("click", async () => {
+      if (!multiTrack) return;
+      if (state.mtOverdubRecording || (audio.isRecordingVoice && !state.songPlaying)) {
+        state.mtOverdubRecording = false;
+        audio.stopVoicePlayback();
+        audio.stopAllSynthVoices();
+        const savedTrk = await captureRecordingIntoArmedTrack();
+        if (savedTrk) {
+          showAlert(`✓ Recorded ${savedTrk.durationSec.toFixed(1)}s onto "${savedTrk.name}"!`);
+        }
+        return;
+      }
+
+      if (!audio.isMicActive) {
+        await toggleMic();
+      }
+      if (!audio.isMicActive) return;
+
+      const sec = getActiveSongSection();
+      state.songSectionStartBeat = sec.startBeat;
+      state.songSectionEndBeat = sec.endBeat;
+      state.mtOverdubRecording = true;
+      const armed = multiTrack.getArmedTrack();
+      showAlert(`⏺ Recording onto "${armed ? armed.name : "Track"}"… click ⏹ Stop Overdub when finished!`);
+      beginArmedTrackRecording({ startOverdubPlayback: true, withPianoBacking: true });
+    });
+
+    q("mtPlayAllMixBtn")?.addEventListener("click", async () => {
+      if (!multiTrack) return;
+      const audible = multiTrack.getAudibleTracks();
+      if (!audible.length) {
+        showAlert("Record at least one vocal track first to play your multi-track mix!");
+        return;
+      }
+      showAlert(`▶ Playing ${audible.length} vocal track${audible.length === 1 ? "" : "s"} + piano accompaniment…`);
+      await audio.playMultiTrackMix(audible, state.parsedSong, {
+        includeBacking: Boolean(state.songBackingEnabled && state.parsedSong),
+        bpm: getActiveSongBpm(),
+        startBeat: state.songSectionStartBeat,
+        endBeat: state.songSectionEndBeat,
+        a4Hz: settings.a4Hz,
+        detuneCents: state.songDetuneCents,
+        backingTiming: multiTrack.backingTiming,
+        multiTrackApi: M.VocalMultiTrack
+      });
+    });
+
+    q("mtPlayVocalsBtn")?.addEventListener("click", async () => {
+      if (!multiTrack) return;
+      const audible = multiTrack.getAudibleTracks();
+      if (!audible.length) {
+        showAlert("Record at least one vocal track first to hear your vocal stack!");
+        return;
+      }
+      showAlert(`🎤 Playing ${audible.length} vocal track${audible.length === 1 ? "" : "s"} (a cappella)…`);
+      await audio.playMultiTrackMix(audible, null, { includeBacking: false, multiTrackApi: M.VocalMultiTrack });
+    });
+
+    q("mtStopAllBtn")?.addEventListener("click", async () => {
+      audio.stopVoicePlayback();
+      audio.stopAllSynthVoices();
+      if (state.mtOverdubRecording) {
+        state.mtOverdubRecording = false;
+        await captureRecordingIntoArmedTrack();
+      }
+      showAlert("");
+      renderMultiTrackRack();
+    });
+
+    q("mtDownloadMixBtn")?.addEventListener("click", async () => {
+      await triggerMultiTrackDownload(true);
+    });
+
+    q("mtDownloadVocalsBtn")?.addEventListener("click", async () => {
+      await triggerMultiTrackDownload(false);
     });
     q("songHearVoiceBtn")?.addEventListener("click", () => {
       if (!audio.hasVoiceRecording()) {
@@ -2246,6 +3100,7 @@
     populateWizardPresets();
     updateTierUI();
     updateRangeSummaryUI();
+    renderMultiTrackRack();
     refreshDevices();
 
     if (typeof requestAnimationFrame === "function") {
@@ -2275,6 +3130,10 @@
       setVoiceProfile: (profileId, opts = {}) => applyVoiceProfileById(profileId, opts),
       pickBestTune: (opts = {}) => pickBestTuneForVoice(opts),
       downloadRecording: (mode = "mix") => triggerSongRecordingDownload(mode),
+      getMultiTrackSession: () => multiTrack,
+      autoAlignTrack: (trackId) => runAutoAlignForTrack(trackId),
+      autoAlignAllTracks: () => runAutoAlignAllTracks(),
+      autoMatchBackingToGuide: () => runAutoMatchBackingToGuide(),
       getState: () => ({ ...state, settings: { ...settings }, bounds: getBounds() }),
       unmount: () => {
         state.mounted = false;
