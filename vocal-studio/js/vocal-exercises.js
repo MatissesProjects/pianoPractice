@@ -341,8 +341,9 @@
 
     const rangeLow = typeof options.rangeLowMidi === "number" ? options.rangeLowMidi : 48;
     const rangeHigh = typeof options.rangeHighMidi === "number" ? options.rangeHighMidi : 72;
+    const preferSweetSpot = options.preferSweetSpot !== false;
     const origMidis = rawNotes.map(n => n.origMidi);
-    const autoShift = VocalTheory.computeAutoTransposeSemitones(origMidis, rangeLow, rangeHigh);
+    const autoShift = VocalTheory.computeAutoTransposeSemitones(origMidis, rangeLow, rangeHigh, { preferSweetSpot });
     const shift = (typeof options.transposeSemitones === "number" && isFinite(options.transposeSemitones))
       ? Math.max(-24, Math.min(24, Math.round(options.transposeSemitones)))
       : autoShift;
@@ -485,8 +486,142 @@
     };
   }
 
+  const DEEP_VOICE_FAVORITE_KEYWORDS = [
+    "wonderful world", "lean on me", "can't help falling", "cant help falling",
+    "fly me to the moon", "moon river", "house of the rising sun", "dream a little dream",
+    "red river valley", "edelweiss", "unchained melody", "yesterday", "autumn leaves",
+    "greensleeves", "scarborough fair", "amazing grace", "stand by me", "hallelujah",
+    "summertime", "my way", "blue moon", "belly"
+  ];
+
   /**
-   * Filters the vocal song catalog by text search (title/category/lyrics), category, and optional comfort fit.
+   * Evaluates how well a song matches the singer's vocal range & sweet spot after automatic key fitting.
+   */
+  function scoreSongForVoice(song, options = {}) {
+    const rangeLow = typeof options.rangeLowMidi === "number" ? options.rangeLowMidi : 48;
+    const rangeHigh = typeof options.rangeHighMidi === "number" ? options.rangeHighMidi : 72;
+    const parsed = parseVocalSong(song, {
+      rangeLowMidi: rangeLow,
+      rangeHighMidi: rangeHigh,
+      transposeSemitones: null,
+      preferSweetSpot: true
+    });
+
+    const sweet = VocalTheory.computeSweetSpotBounds(rangeLow, rangeHigh);
+    const span = Math.max(0, parsed.maxMidi - parsed.minMidi);
+    const voiceSpan = Math.max(12, rangeHigh - rangeLow);
+    const shift = parsed.autoTransposeShift;
+    const absShift = Math.abs(shift);
+    const isDeepVoice = rangeHigh <= 69; // Deep Bass, Bass, or Baritone
+
+    // 1. Range & Sweet-Spot Comfort (0..45 pts)
+    let rangePts = 45;
+    if (parsed.rangeFit.status === "out_of_range") {
+      rangePts = Math.max(8, 26 - Math.max(parsed.rangeFit.outLowSt, parsed.rangeFit.outHighSt) * 4);
+    } else if (parsed.rangeFit.status === "stretch") {
+      rangePts = 36;
+    } else {
+      // Bonus if the peak stays inside the effortless sweet-spot ceiling
+      const aboveSweet = Math.max(0, parsed.maxMidi - sweet.sweetHighMidi);
+      const belowSweet = Math.max(0, sweet.sweetLowMidi - parsed.minMidi);
+      rangePts = Math.max(34, 45 - aboveSweet * 2 - belowSweet * 1.5);
+    }
+    // Slight penalty for extreme >16 semitone spans
+    if (span > Math.min(17, voiceSpan - 4)) {
+      rangePts = Math.max(10, rangePts - (span - 16) * 2);
+    }
+
+    // 2. Transposition Naturalness (0..25 pts) — 0 st or clean ±12 st octave sounds 100% native
+    let shiftPts = 18;
+    if (absShift === 0) shiftPts = 25;
+    else if (absShift === 12) shiftPts = 24;
+    else if (absShift <= 4) shiftPts = 22;
+    else if (absShift <= 7) shiftPts = 20;
+    else if (absShift <= 15) shiftPts = 17;
+    else shiftPts = 13;
+
+    // 3. Vocal Singability & Lyrics (0..15 pts)
+    const hasLyrics = typeof song.lyrics === "string" && song.lyrics.trim().length > 0;
+    const isScaleDrill = /scale|hanon|arpeggio|exercise/i.test(`${song.category || ""} ${song.title || ""}`);
+    let singPts = hasLyrics ? 15 : 8;
+    if (isScaleDrill) singPts = 2;
+    if (song.isCustom) singPts = Math.min(15, singPts + 3);
+
+    // 4. Voice-Character Affinity (0..15 pts)
+    const hay = `${song.title || ""} ${song.category || ""} ${song.tip || ""}`.toLowerCase();
+    const isDeepFav = DEEP_VOICE_FAVORITE_KEYWORDS.some(kw => hay.includes(kw))
+      || /minor|modal|blues|jazz|gospel|soul|folk|ballad|custom/i.test(song.category || "");
+    let charPts = 8;
+    if (isDeepVoice) {
+      if (isDeepFav) charPts = 15;
+      else if (span <= 12 && hasLyrics) charPts = 12;
+      else if (isScaleDrill) charPts = 3;
+    } else if (hasLyrics) {
+      charPts = 12;
+    }
+
+    const matchScore = Math.max(0, Math.min(100, Math.round(rangePts + shiftPts + singPts + charPts)));
+    const matchTier = matchScore >= 88 ? "perfect" : (matchScore >= 76 ? "great" : (matchScore >= 62 ? "good" : "stretch"));
+    const shiftStr = shift === 0 ? "Original Key" : `Auto ${shift > 0 ? "+" : ""}${shift} st`;
+    const shiftedMinPitch = VocalTheory.midiToPitch(parsed.minMidi);
+    const shiftedMaxPitch = VocalTheory.midiToPitch(parsed.maxMidi);
+
+    let reason = `${shiftStr} → ${shiftedMinPitch}–${shiftedMaxPitch}`;
+    if (isDeepVoice && isDeepFav && matchScore >= 85) {
+      reason = `Deep-Voice Gem • ${reason}`;
+    } else if (absShift === 12) {
+      reason = `Clean -1 Oct Drop → ${shiftedMinPitch}–${shiftedMaxPitch}`;
+    }
+
+    return {
+      song,
+      songId: song.id,
+      matchScore,
+      matchTier,
+      recommendedShift: shift,
+      shiftedMinMidi: parsed.minMidi,
+      shiftedMaxMidi: parsed.maxMidi,
+      shiftedMinPitch,
+      shiftedMaxPitch,
+      span,
+      rangeFit: parsed.rangeFit,
+      isDeepVoiceFavorite: isDeepFav,
+      hasLyrics,
+      isScaleDrill,
+      reason
+    };
+  }
+
+  /**
+   * Ranks a song catalog for the singer's calibrated range & sweet spot.
+   */
+  function rankSongsForVoice(catalog, options = {}) {
+    if (!Array.isArray(catalog)) return [];
+    const scored = catalog
+      .filter(Boolean)
+      .map(song => scoreSongForVoice(song, options));
+
+    const sortMode = options.sortMode || "best_match";
+    if (sortMode === "deep_voice") {
+      scored.sort((a, b) => {
+        if (b.isDeepVoiceFavorite !== a.isDeepVoiceFavorite) return b.isDeepVoiceFavorite ? 1 : -1;
+        if (b.matchScore !== a.matchScore) return b.matchScore - a.matchScore;
+        return (a.song.title || "").localeCompare(b.song.title || "");
+      });
+    } else if (sortMode === "az") {
+      scored.sort((a, b) => (a.song.title || "").localeCompare(b.song.title || ""));
+    } else if (sortMode === "best_match") {
+      scored.sort((a, b) => {
+        if (b.matchScore !== a.matchScore) return b.matchScore - a.matchScore;
+        if (b.hasLyrics !== a.hasLyrics) return b.hasLyrics ? 1 : -1;
+        return (a.song.title || "").localeCompare(b.song.title || "");
+      });
+    }
+    return scored;
+  }
+
+  /**
+   * Filters (and optionally ranks) the vocal song catalog by text search, category, comfort fit, and voice-match sort.
    */
   function filterVocalSongs(catalog, options = {}) {
     if (!Array.isArray(catalog)) return [];
@@ -495,8 +630,9 @@
     const rangeLow = typeof options.rangeLowMidi === "number" ? options.rangeLowMidi : 48;
     const rangeHigh = typeof options.rangeHighMidi === "number" ? options.rangeHighMidi : 72;
     const comfortOnly = Boolean(options.comfortOnly);
+    const sortMode = options.sortMode || "default";
 
-    return catalog.filter(song => {
+    const filtered = catalog.filter(song => {
       if (!song) return false;
       if (category && category !== "all" && (song.category || "Vocal") !== category) {
         return false;
@@ -511,6 +647,12 @@
       }
       return true;
     });
+
+    if (sortMode && sortMode !== "default") {
+      return rankSongsForVoice(filtered, { rangeLowMidi: rangeLow, rangeHighMidi: rangeHigh, sortMode })
+        .map(entry => ({ ...entry.song, _voiceMatch: entry }));
+    }
+    return filtered;
   }
 
   /**
@@ -659,6 +801,8 @@
     BUILTIN_VOCAL_SONGS,
     WARMUP_PRESETS,
     parseVocalSong,
+    scoreSongForVoice,
+    rankSongsForVoice,
     filterVocalSongs,
     getSongSectionBounds,
     evaluateRangeFit,

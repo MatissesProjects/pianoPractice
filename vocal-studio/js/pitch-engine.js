@@ -48,7 +48,7 @@
    * @returns {Object} `{ voiced, freq, clarity, rms, db, lag }`
    */
   function detectPitchYIN(buffer, sampleRate, options = {}) {
-    const minFreq = options.minFreq || 65;      // ~C2
+    const minFreq = options.minFreq || 55;      // ~A1 (full Deep Bass coverage)
     const maxFreq = options.maxFreq || 1250;    // ~D#6
     const yinThreshold = typeof options.yinThreshold === "number" ? options.yinThreshold : 0.20;
     const minClarity = typeof options.minClarity === "number" ? options.minClarity : 0.72;

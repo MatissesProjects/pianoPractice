@@ -323,17 +323,24 @@
               </select>
             </div>
 
-            <!-- Studio Pitch Shifter Deck (-12..+12 st + Fine Detune + Range Comfort) -->
+            <!-- Studio Pitch Shifter & Voice Auto-Tuner Deck (-24..+12 st + Voice Profile + Auto-Detect) -->
             <div class="vs-pitch-shift-deck">
-              <div class="vs-pitch-shift-row">
+              <div class="vs-pitch-shift-row vs-voice-auto-row">
+                <strong style="font-size:0.8rem; color:#e2e8f0;">🎙️ My Voice:</strong>
+                <select class="vs-select" data-vs="quickVoiceProfileSelect" aria-label="Quick Voice Range Profile" title="Choose your voice type — all songs automatically auto-tune into your sweet spot and rank best matches" style="padding:0.28rem 0.55rem; font-size:0.78rem;"></select>
+                <button type="button" class="vs-btn vs-btn-sm vs-btn-accent" data-vs="quickAutoVoiceBtn" title="Hum or sing naturally for 4 seconds to auto-detect your vocal range and tune every song automatically">✨ Auto-Detect My Voice (4s)</button>
+                <button type="button" class="vs-btn vs-btn-sm vs-btn-primary" data-vs="pickBestTuneBtn" title="Automatically pick a top-matched tune for your voice and shift it into your sweet spot">🎲 Pick Best Tune for Me</button>
+                <span class="vs-hw-pill" data-vs="quickSweetSpotPill" title="Your effortless resonant vocal sweet spot">Sweet Spot: --</span>
+              </div>
+              <div class="vs-pitch-shift-row" style="margin-top:0.45rem;">
                 <strong style="font-size:0.8rem; color:#e2e8f0;">🎚️ Pitch Shifter:</strong>
                 <button type="button" class="vs-btn vs-btn-sm" data-vs="shiftOctDownBtn" title="Shift song down 1 octave (-12 st)">-Oct</button>
                 <button type="button" class="vs-btn vs-btn-sm" data-vs="shiftDownBtn" title="Shift song down 1 semitone">-1 st</button>
-                <input type="range" min="-12" max="12" step="1" value="0" data-vs="songPitchShiftSlider" style="width:135px;" aria-label="Song Pitch Shift Semitones">
+                <input type="range" min="-24" max="12" step="1" value="0" data-vs="songPitchShiftSlider" style="width:145px;" aria-label="Song Pitch Shift Semitones">
                 <button type="button" class="vs-btn vs-btn-sm" data-vs="shiftUpBtn" title="Shift song up 1 semitone">+1 st</button>
                 <button type="button" class="vs-btn vs-btn-sm" data-vs="shiftOctUpBtn" title="Shift song up 1 octave (+12 st)">+Oct</button>
                 <button type="button" class="vs-btn vs-btn-sm" data-vs="shiftOrigBtn" title="Reset to Original Key (0 st)">Original</button>
-                <button type="button" class="vs-btn vs-btn-sm vs-btn-accent" data-vs="shiftAutoFitBtn" title="Automatically shift key to sit comfortably inside your calibrated vocal range">🎯 Auto-Fit Range</button>
+                <button type="button" class="vs-btn vs-btn-sm vs-btn-accent" data-vs="shiftAutoFitBtn" title="Automatically shift key to sit comfortably inside your vocal sweet spot">🎯 Auto-Fit Sweet Spot</button>
                 <span class="vs-hw-pill" data-vs="shiftReadoutPill">Auto (0 st)</span>
               </div>
               <div class="vs-pitch-shift-row" style="margin-top:0.45rem;">
@@ -383,9 +390,15 @@
             <!-- Searchable Repertoire Song Browser -->
             <div class="vs-song-browser">
               <div class="vs-song-browser-head">
-                <strong style="font-size:0.86rem; color:#e2e8f0;">📚 Choose Any Song From Your Library</strong>
+                <strong style="font-size:0.86rem; color:#e2e8f0;">📚 Smart Library — Ranked for Your Voice</strong>
                 <div class="vs-controls-row" style="margin-bottom:0; gap:0.45rem;">
                   <input type="search" class="vs-select vs-search-input" data-vs="songSearchInput" placeholder="Search songs or lyrics…" aria-label="Search Vocal Songs">
+                  <select class="vs-select" data-vs="songSortSelect" aria-label="Sort Songs">
+                    <option value="best_match" selected>🎯 Best Match for My Voice</option>
+                    <option value="deep_voice">🎻 Deep-Voice Favorites</option>
+                    <option value="az">🔤 A–Z</option>
+                    <option value="default">🎼 Catalog Order</option>
+                  </select>
                   <select class="vs-select" data-vs="songCategoryFilter" aria-label="Filter Songs by Category">
                     <option value="all">All Categories</option>
                   </select>
@@ -698,7 +711,12 @@
       songLoopEnabled: false,
       songSearchQuery: "",
       songCategoryFilter: "all",
+      songSortMode: "best_match",
       songComfortOnly: false,
+      quickRecommendCursor: 0,
+      autoVoiceScanActive: false,
+      autoVoiceScanEndMs: 0,
+      autoVoiceScanSamples: [],
       parsedSong: null,
       songPlaying: false,
       songStartMs: 0,
@@ -729,8 +747,31 @@
 
     function updateRangeSummaryUI() {
       const profile = M.VocalTheory.classifyVoiceRange(settings.rangeLowMidi, settings.rangeHighMidi);
+      const sweet = M.VocalTheory.computeSweetSpotBounds(settings.rangeLowMidi, settings.rangeHighMidi);
       const pill = q("rangeSummaryPill");
       if (pill) pill.textContent = `Range: ${profile.measuredLowPitch} – ${profile.measuredHighPitch} (${profile.name})`;
+
+      const sweetPill = q("quickSweetSpotPill");
+      if (sweetPill) {
+        sweetPill.textContent = `Sweet Spot: ${sweet.sweetLowPitch}–${sweet.sweetHighPitch}`;
+      }
+
+      const quickSel = q("quickVoiceProfileSelect");
+      if (quickSel) {
+        const exactPreset = M.VocalTheory.VOICE_TYPES.find(
+          vt => vt.lowMidi === settings.rangeLowMidi && vt.highMidi === settings.rangeHighMidi
+        );
+        if (!quickSel.options.length) {
+          quickSel.innerHTML = M.VocalTheory.VOICE_TYPES.map(vt =>
+            `<option value="${vt.id}">${vt.icon} ${escapeHtml(vt.name)} (${vt.lowPitch}–${vt.highPitch})</option>`
+          ).join("") + `<option value="custom">🎯 Custom Range</option>`;
+        }
+        const customOpt = quickSel.querySelector('option[value="custom"]');
+        if (customOpt) {
+          customOpt.textContent = `🎯 Custom (${profile.measuredLowPitch}–${profile.measuredHighPitch})`;
+        }
+        quickSel.value = exactPreset ? exactPreset.id : "custom";
+      }
 
       const wizLow = q("wizLowStatus");
       if (wizLow) wizLow.textContent = `Low: ${profile.measuredLowPitch}`;
@@ -890,7 +931,8 @@
         category: state.songCategoryFilter,
         rangeLowMidi: settings.rangeLowMidi,
         rangeHighMidi: settings.rangeHighMidi,
-        comfortOnly: state.songComfortOnly
+        comfortOnly: state.songComfortOnly,
+        sortMode: state.songSortMode || "best_match"
       });
       if (countPill) countPill.textContent = `${filtered.length} song${filtered.length === 1 ? "" : "s"}`;
 
@@ -902,11 +944,17 @@
       grid.innerHTML = filtered.map(song => {
         const isSelected = song.id === state.songId;
         const hist = songHistory[song.id];
+        const match = song._voiceMatch || (typeof M.VocalExercises.scoreSongForVoice === "function"
+          ? M.VocalExercises.scoreSongForVoice(song, { rangeLowMidi: settings.rangeLowMidi, rangeHighMidi: settings.rangeHighMidi })
+          : null);
         const previewLyrics = (typeof song.lyrics === "string" && song.lyrics.trim())
           ? song.lyrics.replace(/\|/g, " / ").replace(/_/g, "").replace(/\s+/g, " ").trim().slice(0, 56)
           : (song.tip || "").slice(0, 56);
         const bestBadge = hist
           ? `<span class="vs-song-best-badge">${escapeHtml(hist.grade || "B")} ${hist.bestOverall}% · ❤️${hist.bestEmotion}%</span>`
+          : (match ? `<span class="vs-song-match-badge vs-match-${match.matchTier}">${match.matchScore}% Match</span>` : "");
+        const autoTuneTag = match
+          ? `<span class="vs-song-autotune-pill" title="${escapeHtml(match.reason)}">${escapeHtml(match.reason)}</span>`
           : "";
         return `
           <button type="button" class="vs-song-card${isSelected ? " active" : ""}" data-pick-song="${escapeHtml(song.id)}">
@@ -919,6 +967,7 @@
               <span>• ${song.tempo || 96} BPM</span>
               <span>• ${escapeHtml(song.timeSig || "4/4")}</span>
             </div>
+            ${autoTuneTag}
             <div class="vs-song-card-lyrics">${escapeHtml(previewLyrics || "Melody ready to sing")}</div>
           </button>
         `;
@@ -931,11 +980,60 @@
       });
     }
 
+    function applyVoiceProfileById(profileId, opts = {}) {
+      const vt = M.VocalTheory.VOICE_TYPES.find(v => v.id === profileId);
+      if (!vt) return null;
+      settings.rangeLowMidi = vt.lowMidi;
+      settings.rangeHighMidi = vt.highMidi;
+      saveSettings(settings);
+      state.songTransposeMode = "auto";
+      state.quickRecommendCursor = 0;
+      updateRangeSummaryUI();
+      renderSongBrowserGrid();
+      if (opts.autoPickTopSong) {
+        pickBestTuneForVoice({ notify: false });
+      } else {
+        rebuildParsedSong();
+      }
+      return vt;
+    }
+
+    function pickBestTuneForVoice(opts = {}) {
+      const ranked = M.VocalExercises.rankSongsForVoice(songCatalog, {
+        rangeLowMidi: settings.rangeLowMidi,
+        rangeHighMidi: settings.rangeHighMidi,
+        sortMode: state.songSortMode === "deep_voice" ? "deep_voice" : "best_match"
+      }).filter(r => !r.isScaleDrill);
+      if (!ranked.length) return null;
+
+      const topPool = ranked.slice(0, Math.min(18, ranked.length));
+      // Pick next unseen top match so repeated clicks cycle cleanly through the best songs for their voice
+      let picked = topPool[state.quickRecommendCursor % topPool.length];
+      if (picked && picked.song.id === state.songId && topPool.length > 1) {
+        state.quickRecommendCursor = (state.quickRecommendCursor + 1) % topPool.length;
+        picked = topPool[state.quickRecommendCursor];
+      }
+      state.quickRecommendCursor = (state.quickRecommendCursor + 1) % topPool.length;
+
+      state.songTransposeMode = "auto";
+      selectSongById(picked.song.id, { openSongsTab: Boolean(opts.openSongsTab), keepManualShift: false });
+      if (opts.notify !== false) {
+        const shiftText = picked.recommendedShift === 0
+          ? "Original Key"
+          : `Auto-shifted ${picked.recommendedShift > 0 ? "+" : ""}${picked.recommendedShift} st`;
+        showAlert(`🎯 Picked "${picked.song.title}" (${picked.matchScore}% match • ${shiftText} → ${picked.shiftedMinPitch}–${picked.shiftedMaxPitch})!`);
+      }
+      return picked;
+    }
+
     function selectSongById(songId, opts = {}) {
       const found = songCatalog.find(s => s.id === songId);
       if (!found) return false;
       state.songId = found.id;
       state.songPlaying = false;
+      if (!opts.keepManualShift) {
+        state.songTransposeMode = "auto";
+      }
       audio.stopAllSynthVoices();
       const sel = q("songSelect");
       if (sel) sel.value = found.id;
@@ -952,7 +1050,7 @@
       const ps = state.parsedSong;
       if (!ps) return;
       const slider = q("songPitchShiftSlider");
-      if (slider) slider.value = String(Math.max(-12, Math.min(12, ps.transposeShift)));
+      if (slider) slider.value = String(Math.max(-24, Math.min(12, ps.transposeShift)));
 
       const readout = q("shiftReadoutPill");
       if (readout) {
@@ -1292,6 +1390,34 @@
       }
       state.lastTelemetry = telemetry;
       state.lastExpression = exprFrame;
+
+      // Live 4-second Auto-Detect My Voice sampling
+      if (state.autoVoiceScanActive) {
+        if (telemetry && telemetry.voiced && typeof telemetry.centerMidi === "number" && isFinite(telemetry.centerMidi)) {
+          state.autoVoiceScanSamples.push(telemetry.centerMidi);
+        }
+        const scanBtn = q("quickAutoVoiceBtn");
+        const remainingSec = Math.max(0, Math.ceil((state.autoVoiceScanEndMs - nowMs) / 1000));
+        if (nowMs < state.autoVoiceScanEndMs) {
+          if (scanBtn) scanBtn.textContent = `🎤 Listening… ${remainingSec}s`;
+        } else {
+          state.autoVoiceScanActive = false;
+          if (scanBtn) scanBtn.textContent = "✨ Auto-Detect My Voice (4s)";
+          const est = M.VocalTheory.estimateVoiceRangeFromSamples(state.autoVoiceScanSamples);
+          if (est && est.ok) {
+            settings.rangeLowMidi = est.rangeLowMidi;
+            settings.rangeHighMidi = est.rangeHighMidi;
+            saveSettings(settings);
+            state.songTransposeMode = "auto";
+            updateRangeSummaryUI();
+            rebuildParsedSong();
+            renderSongBrowserGrid();
+            showAlert(`✨ ${est.summary} — songs auto-tuned & ranked for your voice!`);
+          } else {
+            showAlert((est && est.reason) || "Could not hear steady singing. Try humming a comfortable note closer to your mic!");
+          }
+        }
+      }
 
       // Update live Dynamics & Tone pills in Song Sing-Along
       const dynPill = q("liveDynPill");
@@ -1845,11 +1971,48 @@
 
     // Mode 4 controls: Sing-Along Studio, Full Pitch Shifter & Song Browser
     function setManualPitchShift(semitones) {
-      const clamped = Math.max(-12, Math.min(12, Math.round(semitones)));
+      const clamped = Math.max(-24, Math.min(12, Math.round(semitones)));
       state.songTransposeMode = "manual";
       state.songTransposeSemitones = clamped;
       rebuildParsedSong();
     }
+
+    q("quickVoiceProfileSelect")?.addEventListener("change", (e) => {
+      const val = e.target.value;
+      if (val && val !== "custom") {
+        const vt = applyVoiceProfileById(val);
+        if (vt) {
+          showAlert(`🎙️ Voice set to ${vt.name} (${vt.lowPitch}–${vt.highPitch}) — songs auto-tuned to your sweet spot!`);
+        }
+      }
+    });
+
+    q("quickAutoVoiceBtn")?.addEventListener("click", async () => {
+      if (state.autoVoiceScanActive) {
+        state.autoVoiceScanActive = false;
+        const btn = q("quickAutoVoiceBtn");
+        if (btn) btn.textContent = "✨ Auto-Detect My Voice (4s)";
+        return;
+      }
+      if (!audio.isMicActive) {
+        await toggleMic();
+      }
+      if (!audio.isMicActive) return;
+      const now = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+      state.autoVoiceScanSamples = [];
+      state.autoVoiceScanEndMs = now + 4000;
+      state.autoVoiceScanActive = true;
+      showAlert("🎤 Hum or sing a relaxed, comfortable note for 4 seconds — we'll detect your voice depth & auto-tune every song!");
+    });
+
+    q("pickBestTuneBtn")?.addEventListener("click", () => {
+      pickBestTuneForVoice({ notify: true });
+    });
+
+    q("songSortSelect")?.addEventListener("change", (e) => {
+      state.songSortMode = e.target.value || "best_match";
+      renderSongBrowserGrid();
+    });
 
     q("songSelect")?.addEventListener("change", (e) => {
       selectSongById(e.target.value, { openSongsTab: false });
@@ -2109,6 +2272,8 @@
         rebuildParsedSong();
       },
       setPitchShift: (semitones) => setManualPitchShift(semitones),
+      setVoiceProfile: (profileId, opts = {}) => applyVoiceProfileById(profileId, opts),
+      pickBestTune: (opts = {}) => pickBestTuneForVoice(opts),
       downloadRecording: (mode = "mix") => triggerSongRecordingDownload(mode),
       getState: () => ({ ...state, settings: { ...settings }, bounds: getBounds() }),
       unmount: () => {

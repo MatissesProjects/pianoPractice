@@ -172,4 +172,68 @@ console.log("=== Running Vocal Studio Theory, Bounds, Exercises & Portability Te
   console.log("✔ Portability Test 4: Zero upward dependencies, syntax & CSS hygiene passed");
 }
 
+// Test 5: Deep-Voice Auto-Detection, Sweet-Spot Tessitura Auto-Tuning & Automated Song Recommender
+{
+  // 5.1 Deep Bass profile (D2–D4) & Sweet-Spot Tessitura calculation
+  const deepBass = VocalTheory.classifyVoiceRange(38, 62);
+  assert.strictEqual(deepBass.id, "deep_bass", "D2–D4 (38..62) must classify as deep_bass");
+  const bassSweet = VocalTheory.computeSweetSpotBounds(40, 64); // Bass E2–E4
+  assert.ok(bassSweet.sweetLowMidi > 40 && bassSweet.sweetHighMidi < 64, "Sweet spot must stay comfortably inside full Bass bounds");
+
+  // 5.2 Sweet-spot auto-tuning drops songs that sit near the upper ceiling for Bass / Baritone
+  // Baritone (A2=45 .. A4=69) singing Ode to Joy (C4=60 .. G4=67): should drop down into chest sweet spot, NOT stay at 0 st!
+  const bariOdeShift = VocalTheory.computeAutoTransposeSemitones([60, 62, 64, 65, 67], 45, 69, { preferSweetSpot: true });
+  assert.ok(bariOdeShift <= -5, `Baritone Ode to Joy must auto-drop into sweet spot instead of straining at G4 (got ${bariOdeShift} st)`);
+
+  // Bass (E2=40 .. E4=64) singing Belly/Hypnotize hook (E4=64 .. C5=72): clean -12 st octave drop -> E3..C4!
+  const bassHookShift = VocalTheory.computeAutoTransposeSemitones([64, 67, 69, 72], 40, 64, { preferSweetSpot: true });
+  assert.strictEqual(bassHookShift, -12, `Bass hook (E4..C5) must auto-drop cleanly by -12 st (got ${bassHookShift})`);
+
+  // Bass singing wide high melody (C4=60 .. F5=77): drops below -12 st so top F5 never exceeds E4 ceiling!
+  const bassHighShift = VocalTheory.computeAutoTransposeSemitones([60, 64, 67, 72, 77], 40, 64, { preferSweetSpot: true });
+  assert.ok(77 + bassHighShift <= 64 && bassHighShift <= -13, `Bass high melody must auto-shift below -12 st so F5 fits under E4 (got ${bassHighShift})`);
+
+  // 5.3 Live 4s Auto-Detect My Voice estimator from deep hum/singing samples around A2–C3 (MIDI 45–48)
+  const deepSamples = [45.1, 46.0, 47.2, 47.8, 48.0, 46.5, 47.1, 48.2, 46.9, 47.5];
+  const estDeep = VocalTheory.estimateVoiceRangeFromSamples(deepSamples);
+  assert.strictEqual(estDeep.ok, true);
+  assert.ok(["deep_bass", "bass"].includes(estDeep.profile.id), `Hum around A2–C3 must auto-detect Bass/Deep Bass (got ${estDeep.profile.id})`);
+  assert.ok(estDeep.rangeHighMidi <= 64, "Detected deep voice ceiling must stay <= E4");
+
+  // 5.4 Automated Song Recommender ranks singable deep-voice songs above pure instrumental scales
+  const sampleCatalog = [
+    {
+      id: "what-a-wonderful-world",
+      title: "What a Wonderful World",
+      category: "Harmonic / Dyads",
+      tempo: 72,
+      timeSig: "4/4",
+      rh: "C4:1 E4:1 F4:1 A4:1 | G4:2 E4:2",
+      lh: "F2:4 | C3:4",
+      lyrics: "I see trees of | green, red"
+    },
+    {
+      id: "scale-drill-extreme",
+      title: "C Major 2-Octave Scale Exercise",
+      category: "Scales & Exercises",
+      tempo: 110,
+      timeSig: "4/4",
+      rh: "C4:1 E4:1 G4:1 C5:1 | E5:1 G5:1 C6:2",
+      lh: "C3:4 | C3:4"
+    }
+  ];
+  const rankedBass = VocalExercises.rankSongsForVoice(sampleCatalog, { rangeLowMidi: 40, rangeHighMidi: 64, sortMode: "best_match" });
+  assert.strictEqual(rankedBass[0].songId, "what-a-wonderful-world", "Singable deep-voice ballad must rank #1 over 2-octave scale drill");
+  assert.ok(rankedBass[0].matchScore >= 85, `Expected high deep-voice match score (got ${rankedBass[0].matchScore})`);
+  assert.ok(rankedBass[0].recommendedShift <= -5, `What a Wonderful World must auto-transpose down for Bass (got ${rankedBass[0].recommendedShift})`);
+
+  // 5.5 Verify vocal-app.js includes all automated voice-matching controls
+  const appSrc = fs.readFileSync(path.join(__dirname, "..", "js", "vocal-app.js"), "utf8");
+  ["quickVoiceProfileSelect", "quickAutoVoiceBtn", "pickBestTuneBtn", "quickSweetSpotPill", "songSortSelect"].forEach(ctrl => {
+    assert.ok(appSrc.includes(`data-vs="${ctrl}"`), `vocal-app.js must include automated voice control ${ctrl}`);
+  });
+
+  console.log("✔ Deep-Voice Automation Test 5: Deep Bass DSP, sweet-spot tessitura auto-tuning, voice auto-detect & song recommender passed");
+}
+
 console.log("=== ALL VOCAL STUDIO THEORY, BOUNDS & PORTABILITY TESTS PASSED! ===");

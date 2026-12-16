@@ -759,6 +759,16 @@
   - [x] **Automated Test Coverage (`vocal-studio/tests/test_expression_and_shift.js` Test 5, `tests/test_score_engine.js` Test 51)**:
     - [x] Verified RIFF WAVE headers, mono/stereo 16-bit PCM encoding, offline piano backing synthesis, anti-clip mixdown, pitch-shifted mixdown export, raw Blob fallback, and UI control wiring — **92/92 automated tests passing**.
 
+- [x] **Milestone 59: Automated Deep-Voice Detection, Sweet-Spot Tessitura Auto-Tuning & Personalized Song Recommender**
+  - [x] **Deep-Voice DSP & Tessitura Engine (`vocal-studio/js/vocal-theory.js`, `pitch-engine.js`, `vocal-audio.js`)**:
+    - [x] Added **Deep Bass (`D2–D4`)** voice profile, lowered YIN `minFreq` (`65 → 55 Hz`) and vocal pre-conditioning HPF (`65 → 50 Hz`) for full low-bass clarity, and added `computeSweetSpotBounds()` + `estimateVoiceRangeFromSamples()`.
+    - [x] Upgraded `computeAutoTransposeSemitones(..., { preferSweetSpot: true })` so melodies automatically drop cleanly into the singer's rich chest sweet spot (preferring exact `-12`/`-24 st` octaves or clean shifts down to `-24 st`) instead of leaving deeper voices straining at their upper ceiling.
+  - [x] **Automated Song Matcher & Recommender (`vocal-studio/js/vocal-exercises.js`, `vocal-app.js`, `styles.css`)**:
+    - [x] Added `scoreSongForVoice()` & `rankSongsForVoice()` ranking all 107+ built-in and custom songs (`0–100% Match`) by sweet-spot span fit, shift naturalness, singability, and deep-voice character affinity.
+    - [x] Added **🎙️ Quick Voice Profile Selector**, **✨ Auto-Detect My Voice (4s)** live mic scanner, **🎲 Pick Best Tune for Me** one-click recommender, expanded `-24..+12 st` Pitch Shifter slider, and **Smart Library** cards displaying match percentages and automatic key shifts.
+  - [x] **Automated Verification (`vocal-studio/tests/test_bounds_and_theory.js` Test 5)**:
+    - [x] Verified Deep Bass classification, sweet-spot tessitura dropping for Bass/Baritone, 4s hum voice estimation, song ranking, and standalone zero-upward-dependency audit — **93/93 automated tests passing**.
+
 
 
 

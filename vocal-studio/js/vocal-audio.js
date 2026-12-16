@@ -159,10 +159,10 @@
       this.micGainNode = ctx.createGain();
       this.micGainNode.gain.value = this.micGain;
 
-      // Vocal Pre-Conditioning Chain: 65 Hz HPF + 1400 Hz LPF (never connected to speakers -> zero feedback!)
+      // Vocal Pre-Conditioning Chain: 50 Hz HPF (full Deep Bass D2/C2 clarity) + 1400 Hz LPF
       this.hpfNode = ctx.createBiquadFilter();
       this.hpfNode.type = "highpass";
-      this.hpfNode.frequency.value = 65;
+      this.hpfNode.frequency.value = 50;
       this.hpfNode.Q.value = 0.707;
 
       this.lpfNode = ctx.createBiquadFilter();

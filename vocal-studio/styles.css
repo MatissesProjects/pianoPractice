@@ -908,6 +908,57 @@
   color: #ffffff;
 }
 
+.vocal-studio-root .vs-voice-auto-row {
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid rgba(51, 65, 85, 0.55);
+}
+
+.vocal-studio-root .vs-song-match-badge {
+  font-size: 0.67rem;
+  font-weight: 800;
+  padding: 0.12rem 0.44rem;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.vocal-studio-root .vs-match-perfect {
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(52, 211, 153, 0.5);
+  color: #6ee7b7;
+}
+
+.vocal-studio-root .vs-match-great {
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+}
+
+.vocal-studio-root .vs-match-good {
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  color: #fde68a;
+}
+
+.vocal-studio-root .vs-match-stretch {
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(248, 113, 113, 0.42);
+  color: #fca5a5;
+}
+
+.vocal-studio-root .vs-song-autotune-pill {
+  display: inline-block;
+  margin-top: 0.22rem;
+  margin-bottom: 0.18rem;
+  font-size: 0.69rem;
+  font-weight: 700;
+  color: #a5b4fc;
+  background: rgba(99, 102, 241, 0.12);
+  border: 1px solid rgba(129, 140, 248, 0.3);
+  border-radius: 6px;
+  padding: 0.1rem 0.4rem;
+}
+
 @media (max-width: 920px) {
   .vocal-studio-root .vs-stage-grid,
   .vocal-studio-root .vs-report-charts-grid,
