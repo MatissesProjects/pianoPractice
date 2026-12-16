@@ -1325,6 +1325,22 @@
       showVocalError("");
       state.micAudio.playLastVoiceRecording();
     });
+    document.getElementById("tuneDownloadVoiceBtn")?.addEventListener("click", async () => {
+      if (!state.micAudio || !state.micAudio.hasVoiceRecording()) {
+        showVocalError("Sing a tune with the microphone active first before downloading your recording.");
+        return;
+      }
+      showVocalError("");
+      const activeSong = state.subMode === "recall" ? findSongById(state.recallSongId) : null;
+      const baseName = activeSong ? `${activeSong.title}-singing` : "tune-test-singing";
+      const res = await state.micAudio.downloadLastRecording({
+        mode: "voice",
+        filenameBase: baseName
+      });
+      if (!res || !res.ok) {
+        showVocalError((res && res.error) || "Unable to export singing recording.");
+      }
+    });
 
     const keyModeSelect = document.getElementById("tuneKeyModeSelect");
     keyModeSelect?.addEventListener("change", () => {

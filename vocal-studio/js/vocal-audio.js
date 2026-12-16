@@ -43,11 +43,13 @@
       this.rawAnalyserNode = null;
       this.rawTimeDomainBuffer = null;
 
-      // Voice recording state ("Hear Yourself" + Pitch-Shifted Replay)
+      // Voice recording state ("Hear Yourself", Pitch-Shifted Replay & WAV Download)
       this.mediaRecorder = null;
       this.recordedChunks = [];
       this.lastRecordingBlob = null;
       this.lastRecordingUrl = null;
+      this.lastRecordingMimeType = "audio/webm";
+      this._recordingStopResolvers = [];
       this.playbackAudioEl = null;
       this.activeBufferSource = null;
       this.backingReplayTimers = [];
@@ -208,8 +210,10 @@
         this.mediaRecorder.onstop = () => {
           this.isRecordingVoice = false;
           if (this.recordedChunks.length && typeof Blob !== "undefined") {
-            const blob = new Blob(this.recordedChunks, { type: this.mediaRecorder.mimeType || "audio/webm" });
+            const mime = (this.mediaRecorder && this.mediaRecorder.mimeType) || "audio/webm";
+            const blob = new Blob(this.recordedChunks, { type: mime });
             this.lastRecordingBlob = blob;
+            this.lastRecordingMimeType = mime;
             if (typeof URL !== "undefined" && URL.createObjectURL) {
               if (this.lastRecordingUrl && URL.revokeObjectURL) {
                 try { URL.revokeObjectURL(this.lastRecordingUrl); } catch (e) {}
@@ -217,6 +221,8 @@
               this.lastRecordingUrl = URL.createObjectURL(blob);
             }
           }
+          const pending = this._recordingStopResolvers.splice(0, this._recordingStopResolvers.length);
+          pending.forEach(fn => { try { fn(this.lastRecordingBlob); } catch (e) {} });
         };
         this.mediaRecorder.start(250);
         this.isRecordingVoice = true;
@@ -235,7 +241,166 @@
     }
 
     hasVoiceRecording() {
-      return Boolean(this.lastRecordingUrl || (this.recordedChunks && this.recordedChunks.length));
+      return Boolean(this.lastRecordingBlob || this.lastRecordingUrl || (this.recordedChunks && this.recordedChunks.length) || this.isRecordingVoice);
+    }
+
+    /**
+     * Stops an active MediaRecorder if still running and resolves once the final audio Blob is assembled.
+     */
+    ensureRecordingFinalized(timeoutMs = 450) {
+      if (this.mediaRecorder && this.mediaRecorder.state && this.mediaRecorder.state !== "inactive") {
+        return new Promise((resolve) => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            if (!this.lastRecordingBlob && this.recordedChunks.length && typeof Blob !== "undefined") {
+              this.lastRecordingBlob = new Blob(this.recordedChunks, { type: this.lastRecordingMimeType || "audio/webm" });
+            }
+            resolve(this.lastRecordingBlob);
+          };
+          this._recordingStopResolvers.push(finish);
+          try { this.mediaRecorder.stop(); } catch (e) { finish(); }
+          this.isRecordingVoice = false;
+          setTimeout(finish, timeoutMs);
+        });
+      }
+      if (!this.lastRecordingBlob && this.recordedChunks.length && typeof Blob !== "undefined") {
+        this.lastRecordingBlob = new Blob(this.recordedChunks, { type: this.lastRecordingMimeType || "audio/webm" });
+      }
+      return Promise.resolve(this.lastRecordingBlob);
+    }
+
+    async decodeLastRecordingPcm() {
+      const blob = await this.ensureRecordingFinalized();
+      if (!blob || typeof blob.arrayBuffer !== "function") return null;
+      try {
+        const ctx = this.ensureAudioContext();
+        const arrayBuf = await blob.arrayBuffer();
+        const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
+        const chCount = Math.min(2, decoded.numberOfChannels || 1);
+        const channels = [];
+        for (let c = 0; c < chCount; c++) {
+          channels.push(new Float32Array(decoded.getChannelData(c)));
+        }
+        return {
+          channels,
+          sampleRate: decoded.sampleRate || 44100,
+          durationSec: decoded.duration || (decoded.length / (decoded.sampleRate || 44100))
+        };
+      } catch (e) {
+        return null;
+      }
+    }
+
+    /**
+     * Renders the last recorded singing take (alone or mixed with the song's piano accompaniment)
+     * into a universal 16-bit PCM WAV Blob (with raw Blob fallback if codec decoding is unavailable).
+     */
+    async exportLastRecordingWav(options = {}) {
+      const blob = await this.ensureRecordingFinalized();
+      if (!blob) {
+        return { ok: false, error: "No recorded singing take available yet." };
+      }
+
+      const mode = options.mode === "mix" ? "mix" : "voice";
+      const semitones = typeof options.semitones === "number" && isFinite(options.semitones)
+        ? Math.max(-12, Math.min(12, Math.round(options.semitones)))
+        : 0;
+      const baseTitle = options.filenameBase || (options.parsedSong && options.parsedSong.title) || "vocal-recording";
+      const shiftTag = semitones !== 0 ? `${semitones > 0 ? "+" : ""}${semitones}st` : "";
+      const suffix = [mode === "mix" ? "mix" : "vocals", shiftTag].filter(Boolean).join("-");
+
+      const decoded = await this.decodeLastRecordingPcm();
+      if (decoded && decoded.channels && decoded.channels.length) {
+        const sr = decoded.sampleRate || 44100;
+        let voiceChannels = decoded.channels;
+
+        if (semitones !== 0 && VocalExpression && typeof VocalExpression.pitchShiftPcmOLA === "function") {
+          voiceChannels = voiceChannels.map(ch => VocalExpression.pitchShiftPcmOLA(ch, semitones, sr));
+        }
+
+        let finalChannels = voiceChannels;
+        if (mode === "mix" && options.parsedSong) {
+          const backingMono = synthesizeBackingTrackPcm(options.parsedSong, {
+            sampleRate: sr,
+            bpm: Math.max(40, options.bpm || options.parsedSong.tempo || 96),
+            startBeat: typeof options.startBeat === "number" ? options.startBeat : 0,
+            endBeat: typeof options.endBeat === "number" ? options.endBeat : (options.parsedSong.totalBeats || 0),
+            semitones,
+            detuneCents: options.detuneCents || 0,
+            a4Hz: options.a4Hz || 440,
+            backingVolume: typeof options.backingVolume === "number" ? options.backingVolume : this.backingVolume,
+            minLengthSamples: voiceChannels[0].length
+          });
+          finalChannels = mixVoiceAndBackingPcm(voiceChannels, backingMono, {
+            voiceGain: typeof options.voiceGain === "number" ? options.voiceGain : 1.0,
+            backingGain: 1.0
+          });
+        } else {
+          // Gentle anti-clip normalization on isolated vocal export
+          finalChannels = mixVoiceAndBackingPcm(voiceChannels, null, {
+            voiceGain: typeof options.voiceGain === "number" ? options.voiceGain : 1.0
+          });
+        }
+
+        const wavBuffer = encodePcmToWav(finalChannels, sr);
+        const wavBlob = typeof Blob !== "undefined" ? new Blob([wavBuffer], { type: "audio/wav" }) : null;
+        const filename = sanitizeDownloadFilename(baseTitle, suffix, "wav");
+        return {
+          ok: true,
+          blob: wavBlob,
+          buffer: wavBuffer,
+          filename,
+          mimeType: "audio/wav",
+          format: "wav",
+          sampleRate: sr,
+          durationSec: finalChannels[0].length / sr,
+          sizeBytes: wavBuffer.byteLength
+        };
+      }
+
+      // Fallback: download the raw recorded MediaRecorder blob cleanly if decodeAudioData isn't available
+      const mime = blob.type || this.lastRecordingMimeType || "audio/webm";
+      const rawExt = mime.includes("ogg") ? "ogg" : (mime.includes("mp4") || mime.includes("m4a") ? "m4a" : "webm");
+      const filename = sanitizeDownloadFilename(baseTitle, mode === "mix" ? "vocals-raw" : "vocals", rawExt);
+      return {
+        ok: true,
+        blob,
+        buffer: null,
+        filename,
+        mimeType: mime,
+        format: "raw",
+        sampleRate: null,
+        durationSec: null,
+        sizeBytes: blob.size || 0
+      };
+    }
+
+    /**
+     * Exports and triggers a browser file download for the user's current recorded singing track.
+     */
+    async downloadLastRecording(options = {}) {
+      const exported = await this.exportLastRecordingWav(options);
+      if (!exported.ok || !exported.blob) return exported;
+
+      if (typeof document !== "undefined" && typeof URL !== "undefined" && URL.createObjectURL) {
+        const url = URL.createObjectURL(exported.blob);
+        try {
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = exported.filename;
+          a.style.display = "none";
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+        } finally {
+          setTimeout(() => {
+            try { URL.revokeObjectURL(url); } catch (e) {}
+          }, 1500);
+        }
+      }
+      return exported;
     }
 
     stopVoicePlayback() {
@@ -671,7 +836,191 @@
     }
   }
 
+  /**
+   * Produces a clean, cross-platform filename such as `belly-belly-belly-mix.wav`.
+   */
+  function sanitizeDownloadFilename(baseName, suffix = "vocals", ext = "wav") {
+    const slug = String(baseName || "vocal-recording")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 48) || "vocal-recording";
+    const cleanSuffix = String(suffix || "").replace(/[^a-z0-9+-]+/gi, "-").replace(/^-+|-+$/g, "");
+    const cleanExt = String(ext || "wav").replace(/[^a-z0-9]/gi, "") || "wav";
+    return cleanSuffix ? `${slug}-${cleanSuffix}.${cleanExt}` : `${slug}.${cleanExt}`;
+  }
+
+  /**
+   * Encodes mono or stereo Float32Array PCM channels into a standard 16-bit RIFF WAVE ArrayBuffer.
+   */
+  function encodePcmToWav(channelsInput, sampleRate = 44100) {
+    const channels = Array.isArray(channelsInput) ? channelsInput : [channelsInput];
+    const numChannels = Math.max(1, Math.min(2, channels.length));
+    const sr = Math.max(8000, Math.round(Number(sampleRate) || 44100));
+    const numFrames = channels[0] ? channels[0].length : 0;
+    const bytesPerSample = 2;
+    const blockAlign = numChannels * bytesPerSample;
+    const byteRate = sr * blockAlign;
+    const dataByteLength = numFrames * blockAlign;
+    const buffer = new ArrayBuffer(44 + dataByteLength);
+    const view = new DataView(buffer);
+
+    const writeStr = (offset, str) => {
+      for (let i = 0; i < str.length; i++) {
+        view.setUint8(offset + i, str.charCodeAt(i));
+      }
+    };
+
+    writeStr(0, "RIFF");
+    view.setUint32(4, 36 + dataByteLength, true);
+    writeStr(8, "WAVE");
+    writeStr(12, "fmt ");
+    view.setUint32(16, 16, true); // PCM chunk size
+    view.setUint16(20, 1, true);  // AudioFormat = 1 (PCM)
+    view.setUint16(22, numChannels, true);
+    view.setUint32(24, sr, true);
+    view.setUint32(28, byteRate, true);
+    view.setUint16(32, blockAlign, true);
+    view.setUint16(34, 16, true); // BitsPerSample
+    writeStr(36, "data");
+    view.setUint32(40, dataByteLength, true);
+
+    let offset = 44;
+    for (let i = 0; i < numFrames; i++) {
+      for (let c = 0; c < numChannels; c++) {
+        const ch = channels[c];
+        const raw = (ch && i < ch.length && isFinite(ch[i])) ? ch[i] : 0;
+        const clamped = Math.max(-1, Math.min(1, raw));
+        const int16 = clamped < 0 ? Math.round(clamped * 32768) : Math.round(clamped * 32767);
+        view.setInt16(offset, int16, true);
+        offset += 2;
+      }
+    }
+    return buffer;
+  }
+
+  /**
+   * Pure-JS offline piano accompaniment synthesizer matching VocalAudioEngine's warm backing chords.
+   */
+  function synthesizeBackingTrackPcm(parsedSong, options = {}) {
+    const sr = Math.max(8000, Math.round(Number(options.sampleRate) || 44100));
+    const bpm = Math.max(40, Number(options.bpm) || (parsedSong && parsedSong.tempo) || 96);
+    const startBeat = typeof options.startBeat === "number" ? options.startBeat : 0;
+    const endBeat = typeof options.endBeat === "number" && options.endBeat > startBeat
+      ? options.endBeat
+      : ((parsedSong && parsedSong.totalBeats) || 0);
+    const semitones = typeof options.semitones === "number" && isFinite(options.semitones) ? Math.round(options.semitones) : 0;
+    const detuneCents = typeof options.detuneCents === "number" && isFinite(options.detuneCents) ? options.detuneCents : 0;
+    const a4Hz = options.a4Hz || 440;
+    const backingVol = typeof options.backingVolume === "number" ? Math.max(0, Math.min(1, options.backingVolume)) : 0.65;
+
+    const secPerBeat = 60 / bpm;
+    const sectionDurationSec = Math.max(0, (endBeat - startBeat) * secPerBeat + 0.6);
+    const totalSamples = Math.max(
+      Math.round(sectionDurationSec * sr),
+      Math.round(Number(options.minLengthSamples) || 0)
+    );
+    const out = new Float32Array(totalSamples);
+    if (!parsedSong || !Array.isArray(parsedSong.accompaniment) || backingVol <= 0.01) {
+      return out;
+    }
+
+    const twoPi = Math.PI * 2;
+    const detuneMult = Math.pow(2, detuneCents / 1200);
+
+    parsedSong.accompaniment.forEach(ev => {
+      if (!ev || !Array.isArray(ev.midis) || !ev.midis.length) return;
+      if (ev.onsetBeat < startBeat - 0.01 || (endBeat > startBeat && ev.onsetBeat > endBeat + 0.05)) return;
+
+      const onsetSec = Math.max(0, (ev.onsetBeat - startBeat) * secPerBeat);
+      const durSec = Math.max(0.18, Math.min(4.5, (ev.beats || 1) * secPerBeat * 0.92));
+      const perVoicePeak = Math.min(0.20, (0.24 * backingVol) / Math.sqrt(ev.midis.length));
+
+      ev.midis.forEach((rawMidi, idx) => {
+        const midi = rawMidi + semitones;
+        const baseFreq = VocalTheory && typeof VocalTheory.midiToFreq === "function"
+          ? VocalTheory.midiToFreq(midi, a4Hz)
+          : a4Hz * Math.pow(2, (midi - 69) / 12);
+        const freq = baseFreq * detuneMult;
+        if (!freq || !isFinite(freq)) return;
+
+        const startIdx = Math.floor((onsetSec + idx * 0.009) * sr);
+        const noteSamples = Math.floor(durSec * sr);
+        const attackSamples = Math.max(1, Math.floor(0.018 * sr));
+        const releaseStart = Math.floor(noteSamples * 0.72);
+        const releaseLen = Math.max(1, noteSamples - releaseStart);
+
+        for (let n = 0; n < noteSamples; n++) {
+          const outIdx = startIdx + n;
+          if (outIdx < 0 || outIdx >= totalSamples) continue;
+          const t = n / sr;
+          let env;
+          if (n < attackSamples) {
+            env = n / attackSamples;
+          } else if (n < releaseStart) {
+            const decayFrac = (n - attackSamples) / Math.max(1, releaseStart - attackSamples);
+            env = 1.0 * Math.pow(0.42, decayFrac);
+          } else {
+            const relFrac = (n - releaseStart) / releaseLen;
+            env = 0.42 * (1 - relFrac);
+          }
+          const sample = (Math.sin(twoPi * freq * t) + 0.12 * Math.sin(twoPi * freq * 2 * t)) * env * perVoicePeak;
+          out[outIdx] += sample;
+        }
+      });
+    });
+
+    return out;
+  }
+
+  /**
+   * Mixes recorded vocal channels with an optional mono piano backing track, applying soft-clip headroom protection.
+   */
+  function mixVoiceAndBackingPcm(voiceChannelsInput, backingMono = null, options = {}) {
+    const voiceChannels = Array.isArray(voiceChannelsInput) ? voiceChannelsInput : [voiceChannelsInput];
+    const numCh = Math.max(1, Math.min(2, voiceChannels.length));
+    const voiceLen = voiceChannels[0] ? voiceChannels[0].length : 0;
+    const backingLen = backingMono ? backingMono.length : 0;
+    const outLen = Math.max(voiceLen, backingLen);
+    const voiceGain = typeof options.voiceGain === "number" ? options.voiceGain : 1.0;
+    const backingGain = typeof options.backingGain === "number" ? options.backingGain : 1.0;
+
+    const mixed = [];
+    let peak = 0;
+
+    for (let c = 0; c < numCh; c++) {
+      const vCh = voiceChannels[c] || voiceChannels[0];
+      const buf = new Float32Array(outLen);
+      for (let i = 0; i < outLen; i++) {
+        const v = (vCh && i < vCh.length) ? vCh[i] * voiceGain : 0;
+        const b = (backingMono && i < backingLen) ? backingMono[i] * backingGain : 0;
+        const sum = v + b;
+        buf[i] = sum;
+        const abs = Math.abs(sum);
+        if (abs > peak) peak = abs;
+      }
+      mixed.push(buf);
+    }
+
+    // Smooth headroom protection if peak exceeds 0.94
+    if (peak > 0.94) {
+      const scale = 0.92 / peak;
+      for (let c = 0; c < numCh; c++) {
+        const buf = mixed[c];
+        for (let i = 0; i < outLen; i++) {
+          buf[i] = Math.tanh(buf[i] * scale * 1.15) / Math.tanh(1.15);
+        }
+      }
+    }
+
+    return mixed;
+  }
+
   return {
-    VocalAudioEngine
+    VocalAudioEngine,
+    encodePcmToWav,
+    synthesizeBackingTrackPcm,
+    mixVoiceAndBackingPcm,
+    sanitizeDownloadFilename
   };
 });

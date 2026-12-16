@@ -227,4 +227,121 @@ function synthTone(freqsAndAmps, sampleRate = 48000, durationSec = 0.25, noiseAm
   console.log("✔ Sing-Along Test 4: Multi-track accompaniment pitch shift, climax, range-fit, section slice & search passed");
 }
 
-console.log("=== ALL VOCAL EXPRESSION & PITCH-SHIFT TESTS PASSED! ===");
+// ==========================================
+// TEST 5: Pure-JS WAV Encoder, Offline Piano Backing Synthesis & Singing Track Download
+// ==========================================
+(async () => {
+  const VocalAudio = require("../js/vocal-audio.js");
+  assert.strictEqual(typeof VocalAudio.encodePcmToWav, "function", "encodePcmToWav must be exported");
+  assert.strictEqual(typeof VocalAudio.synthesizeBackingTrackPcm, "function", "synthesizeBackingTrackPcm must be exported");
+  assert.strictEqual(typeof VocalAudio.mixVoiceAndBackingPcm, "function", "mixVoiceAndBackingPcm must be exported");
+  assert.strictEqual(typeof VocalAudio.sanitizeDownloadFilename, "function", "sanitizeDownloadFilename must be exported");
+
+  // 5.1 Filename sanitization
+  assert.strictEqual(
+    VocalAudio.sanitizeDownloadFilename("Belly, Belly, Belly (Hook)", "mix-+2st", "wav"),
+    "belly-belly-belly-hook-mix-+2st.wav"
+  );
+
+  // 5.2 RIFF WAVE 16-bit PCM header & payload verification (mono + stereo)
+  const sr = 22050;
+  const monoTone = new Float32Array(sr); // 1 second 440Hz sine
+  for (let i = 0; i < sr; i++) monoTone[i] = 0.5 * Math.sin((2 * Math.PI * 440 * i) / sr);
+  const wavBuf = VocalAudio.encodePcmToWav(monoTone, sr);
+  const view = new DataView(wavBuf);
+  const fourcc = (o) => String.fromCharCode(view.getUint8(o), view.getUint8(o + 1), view.getUint8(o + 2), view.getUint8(o + 3));
+  assert.strictEqual(fourcc(0), "RIFF", "WAV must start with RIFF header");
+  assert.strictEqual(fourcc(8), "WAVE", "WAV must declare WAVE format");
+  assert.strictEqual(fourcc(12), "fmt ", "WAV must include fmt chunk");
+  assert.strictEqual(view.getUint16(20, true), 1, "WAV must be PCM format (1)");
+  assert.strictEqual(view.getUint16(22, true), 1, "Mono WAV must have 1 channel");
+  assert.strictEqual(view.getUint32(24, true), sr, "WAV sample rate must match");
+  assert.strictEqual(view.getUint16(34, true), 16, "WAV must be 16-bit");
+  assert.strictEqual(fourcc(36), "data", "WAV must include data chunk");
+  assert.strictEqual(view.getUint32(40, true), sr * 2, "Mono 16-bit data chunk byte length must equal frames * 2");
+  assert.strictEqual(wavBuf.byteLength, 44 + sr * 2);
+
+  // Stereo check
+  const stereoWav = VocalAudio.encodePcmToWav([monoTone, monoTone], sr);
+  assert.strictEqual(new DataView(stereoWav).getUint16(22, true), 2, "Stereo WAV must have 2 channels");
+  assert.strictEqual(stereoWav.byteLength, 44 + sr * 4);
+
+  // 5.3 Offline Piano Backing Synthesis + Vocal Mixdown & Anti-Clipping
+  const parsedSong = VocalExercises.parseVocalSong({
+    id: "export-test-song",
+    title: "Export Test Song",
+    tempo: 120,
+    timeSig: "4/4",
+    rh: "C4:2 E4:2 | G4:4",
+    lh: "C3:4 | G2:4",
+    dyads: "C4+E4:4 | G4+B4:4"
+  }, { rangeLowMidi: 48, rangeHighMidi: 72, transposeSemitones: 0 });
+
+  const backing = VocalAudio.synthesizeBackingTrackPcm(parsedSong, { sampleRate: sr, bpm: 120, backingVolume: 0.7 });
+  assert.ok(backing.length > sr * 3, "Synthesized 2-bar backing at 120 BPM must be >3 seconds");
+  let backingPeak = 0;
+  for (let i = 0; i < backing.length; i++) backingPeak = Math.max(backingPeak, Math.abs(backing[i]));
+  assert.ok(backingPeak > 0.05 && backingPeak < 0.9, `Backing track peak must be audible and clean (got ${backingPeak.toFixed(3)})`);
+
+  // Loud voice + backing mixdown must soft-limit cleanly below 1.0 (zero digital clipping)
+  const loudVoice = new Float32Array(backing.length).fill(0.95);
+  const mixed = VocalAudio.mixVoiceAndBackingPcm([loudVoice], backing, { voiceGain: 1.0, backingGain: 1.0 });
+  let mixPeak = 0;
+  for (let i = 0; i < mixed[0].length; i++) mixPeak = Math.max(mixPeak, Math.abs(mixed[0][i]));
+  assert.ok(mixPeak <= 1.0, `Mixed WAV must never clip above 1.0 (got ${mixPeak})`);
+
+  // 5.4 VocalAudioEngine.exportLastRecordingWav (decoded WAV mix + voice + raw fallback)
+  const fakeAudioCtx = {
+    sampleRate: sr,
+    state: "running",
+    currentTime: 0,
+    destination: { maxChannelCount: 2 },
+    createGain: () => ({ gain: { value: 1, setValueAtTime() {}, setTargetAtTime() {} }, connect() {}, disconnect() {} }),
+    createDynamicsCompressor: () => ({ threshold: { value: 0 }, knee: { value: 0 }, ratio: { value: 1 }, attack: { value: 0 }, release: { value: 0 }, connect() {}, disconnect() {} }),
+    decodeAudioData: async () => ({
+      numberOfChannels: 1,
+      sampleRate: sr,
+      length: monoTone.length,
+      duration: 1.0,
+      getChannelData: () => monoTone
+    })
+  };
+  const engine = new VocalAudio.VocalAudioEngine({ audioContext: fakeAudioCtx });
+  engine.lastRecordingBlob = {
+    type: "audio/webm",
+    size: 1234,
+    arrayBuffer: async () => new ArrayBuffer(16)
+  };
+
+  const mixRes = await engine.exportLastRecordingWav({
+    mode: "mix",
+    parsedSong,
+    bpm: 120,
+    semitones: 2
+  });
+  assert.strictEqual(mixRes.ok, true, "Mixdown WAV export must succeed");
+  assert.strictEqual(mixRes.format, "wav");
+  assert.strictEqual(mixRes.filename, "export-test-song-mix-+2st.wav");
+  assert.ok(mixRes.buffer && mixRes.buffer.byteLength > 44 + sr * 2, "Mixdown WAV buffer must include full backing duration");
+
+  const voiceRes = await engine.exportLastRecordingWav({
+    mode: "voice",
+    filenameBase: "My Warmup"
+  });
+  assert.strictEqual(voiceRes.ok, true);
+  assert.strictEqual(voiceRes.format, "wav");
+  assert.strictEqual(voiceRes.filename, "my-warmup-vocals.wav");
+
+  // Raw fallback when decodeAudioData rejects
+  fakeAudioCtx.decodeAudioData = async () => { throw new Error("codec unsupported"); };
+  const rawRes = await engine.exportLastRecordingWav({ mode: "voice", filenameBase: "Fallback Take" });
+  assert.strictEqual(rawRes.ok, true, "Export must gracefully fall back to raw Blob if decodeAudioData fails");
+  assert.strictEqual(rawRes.format, "raw");
+  assert.strictEqual(rawRes.filename, "fallback-take-vocals.webm");
+
+  console.log("✔ Export & Download Test 5: Pure-JS 16-bit WAV encoder, offline piano backing mixdown, pitch shift & raw fallback passed");
+  console.log("=== ALL VOCAL EXPRESSION & PITCH-SHIFT TESTS PASSED! ===");
+})().catch(err => {
+  console.error(err);
+  process.exit(1);
+});

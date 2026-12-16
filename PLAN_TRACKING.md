@@ -750,6 +750,15 @@
   - [x] **Automated Test Suite (`tests/test_education.js` Test 27, `tests/test_score_engine.js` Test 51)**:
     - [x] Verified full ABC parsing, chord voicing, wrapped lyric alignment, multi-voice/accidental/triplet/broken-rhythm handling, round-trip ABC export, DOM/CSS integrity, 16th-rest & chord-badge SVG rendering, `localStorage` persistence, and cross-module sync — **91/91 automated tests passing** (51 Score Engine + 27 Education + 13 Vocal Studio).
 
+- [x] **Milestone 58: Recorded Singing Track Download & Voice + Piano Mixdown WAV Exporter**
+  - [x] **Pure-JS 16-Bit WAV Encoder & Offline Piano Accompaniment Mixdown (`vocal-studio/js/vocal-audio.js`)**:
+    - [x] Added `encodePcmToWav()`, `synthesizeBackingTrackPcm()`, `mixVoiceAndBackingPcm()`, `sanitizeDownloadFilename()`, `ensureRecordingFinalized()`, `exportLastRecordingWav()`, and `downloadLastRecording()`.
+    - [x] Exports recorded singing tracks as universal 16-bit PCM `.wav` files — either **Full Mix (Voice + Piano Accompaniment)** or **Vocals Only** — honoring active tempo, section bounds, fine detune, and OLA vocal pitch-shift (`-12..+12 st`), with soft-clip headroom protection and raw Blob fallback if codec decoding is unavailable.
+  - [x] **Download Controls Across Vocal Studio & Tune Test (`vocal-studio/js/vocal-app.js`, `vocal-studio/styles.css`, `index.html`, `js/tune-test.js`)**:
+    - [x] Added **⬇️ Download Mix (.wav)** & **⬇️ Vocals (.wav)** in Sing-Along Studio toolbar and Post-Song Review/Pitch-Shift Studio, **⬇️ Download Take** in Warmups & Scales, and **⬇️ Download Singing** in Tune Test's Sing / Hum monitor bar.
+  - [x] **Automated Test Coverage (`vocal-studio/tests/test_expression_and_shift.js` Test 5, `tests/test_score_engine.js` Test 51)**:
+    - [x] Verified RIFF WAVE headers, mono/stereo 16-bit PCM encoding, offline piano backing synthesis, anti-clip mixdown, pitch-shifted mixdown export, raw Blob fallback, and UI control wiring — **92/92 automated tests passing**.
+
 
 
 

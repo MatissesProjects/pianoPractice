@@ -277,6 +277,7 @@
               <button type="button" class="vs-btn vs-btn-primary" data-vs="warmupStartBtn">▶ Start Exercise</button>
               <button type="button" class="vs-btn" data-vs="warmupStopBtn">■ Stop</button>
               <button type="button" class="vs-btn" data-vs="warmupHearVoiceBtn" title="Listen back to your recorded singing take">🎧 Hear My Voice</button>
+              <button type="button" class="vs-btn vs-btn-download" data-vs="warmupDownloadVoiceBtn" title="Download your recorded warmup vocal take as .wav">⬇️ Download Take</button>
               <button type="button" class="vs-btn" data-vs="warmupShiftUpBtn" title="Shift exercise up 1 semitone">Key +1</button>
               <button type="button" class="vs-btn" data-vs="warmupShiftDownBtn" title="Shift exercise down 1 semitone">Key -1</button>
             </div>
@@ -310,6 +311,8 @@
               <button type="button" class="vs-btn" data-vs="songStopBtn">■ Stop &amp; Analyze</button>
               <button type="button" class="vs-btn" data-vs="songHearVoiceBtn" title="Play back your last recorded vocal take">🎧 Hear My Voice</button>
               <button type="button" class="vs-btn" data-vs="songHearMixBtn" title="Replay your vocal take synced with the piano backing track">🎹 Voice + Piano</button>
+              <button type="button" class="vs-btn vs-btn-download" data-vs="songDownloadMixBtn" title="Download your recorded singing mixed with the piano accompaniment (.wav)">⬇️ Download Mix (.wav)</button>
+              <button type="button" class="vs-btn vs-btn-download" data-vs="songDownloadVoiceBtn" title="Download your isolated recorded singing track (.wav)">⬇️ Vocals (.wav)</button>
               <select class="vs-select" data-vs="songSpeedSelect" title="Song Tempo">
                 <option value="0.65">65% Slow</option>
                 <option value="0.8">80% Practice</option>
@@ -590,6 +593,8 @@
         </label>
         <button type="button" class="vs-btn vs-btn-sm vs-btn-primary" data-vs="replayShiftedVoiceBtn">🎚️ Hear Voice</button>
         <button type="button" class="vs-btn vs-btn-sm" data-vs="replayWithBackingBtn">🎹 Hear Voice + Piano</button>
+        <button type="button" class="vs-btn vs-btn-sm vs-btn-download" data-vs="replayDownloadMixBtn" title="Download your singing mixed with piano backing (.wav)">⬇️ Download Mix (.wav)</button>
+        <button type="button" class="vs-btn vs-btn-sm vs-btn-download" data-vs="replayDownloadVoiceBtn" title="Download your pitch-shifted or original vocal track (.wav)">⬇️ Download Vocal (.wav)</button>
         <button type="button" class="vs-btn vs-btn-sm" data-vs="replayStopBtn">⏹ Stop</button>
       </div>
 
@@ -1202,6 +1207,14 @@
         audio.stopAllSynthVoices();
       });
 
+      box.querySelector('[data-vs="replayDownloadVoiceBtn"]')?.addEventListener("click", async () => {
+        await triggerSongRecordingDownload("voice");
+      });
+
+      box.querySelector('[data-vs="replayDownloadMixBtn"]')?.addEventListener("click", async () => {
+        await triggerSongRecordingDownload("mix");
+      });
+
       // Phrase-level 1-click A-B Drill loop buttons
       box.querySelectorAll("[data-drill-phrase]").forEach(btn => {
         btn.addEventListener("click", () => {
@@ -1805,6 +1818,22 @@
       showAlert("");
       audio.playLastVoiceRecording();
     });
+    q("warmupDownloadVoiceBtn")?.addEventListener("click", async () => {
+      if (!audio.hasVoiceRecording()) {
+        showAlert("Record a warmup take with your microphone first to download your vocal track.");
+        return;
+      }
+      showAlert("Preparing your vocal track download…");
+      const res = await audio.downloadLastRecording({
+        mode: "voice",
+        filenameBase: state.warmupExercise ? state.warmupExercise.title : "vocal-warmup"
+      });
+      if (res && res.ok) {
+        showAlert(`✓ Downloaded ${res.filename}`);
+      } else {
+        showAlert((res && res.error) || "Unable to export recording.");
+      }
+    });
     q("warmupShiftUpBtn")?.addEventListener("click", () => {
       state.warmupShiftOffset = Math.min(12, state.warmupShiftOffset + 1);
       rebuildActiveWarmup(false);
@@ -1948,6 +1977,32 @@
       showAlert("");
       audio.playLastVoiceRecording({ semitones: state.replayVoiceShift });
     });
+    async function triggerSongRecordingDownload(mode = "mix") {
+      if (!audio.hasVoiceRecording()) {
+        showAlert("Sing a song take with your microphone first before downloading your recorded track.");
+        return { ok: false, error: "No recording available." };
+      }
+      showAlert(mode === "mix" ? "Rendering Voice + Piano mix (.wav)…" : "Rendering Vocal track (.wav)…");
+      const res = await audio.downloadLastRecording({
+        mode,
+        parsedSong: state.parsedSong,
+        filenameBase: state.parsedSong ? state.parsedSong.title : "sing-along-track",
+        semitones: state.replayVoiceShift || 0,
+        bpm: Math.max(40, (state.parsedSong ? state.parsedSong.tempo : 96) * state.songSpeed),
+        startBeat: state.songSectionStartBeat,
+        endBeat: state.songSectionEndBeat,
+        a4Hz: settings.a4Hz,
+        detuneCents: state.songDetuneCents,
+        backingVolume: state.songBackingEnabled ? audio.backingVolume : 0
+      });
+      if (res && res.ok) {
+        showAlert(`✓ Downloaded ${res.filename}`);
+      } else {
+        showAlert((res && res.error) || "Could not export recorded track.");
+      }
+      return res;
+    }
+
     q("songHearMixBtn")?.addEventListener("click", () => {
       if (!audio.hasVoiceRecording()) {
         showAlert("Sing a song take with your microphone first to hear your voice mixed with the piano accompaniment.");
@@ -1962,6 +2017,12 @@
         a4Hz: settings.a4Hz,
         detuneCents: state.songDetuneCents
       });
+    });
+    q("songDownloadMixBtn")?.addEventListener("click", async () => {
+      await triggerSongRecordingDownload("mix");
+    });
+    q("songDownloadVoiceBtn")?.addEventListener("click", async () => {
+      await triggerSongRecordingDownload("voice");
     });
 
     // Mode 5: Range & Mic Wizard controls
@@ -2048,6 +2109,7 @@
         rebuildParsedSong();
       },
       setPitchShift: (semitones) => setManualPitchShift(semitones),
+      downloadRecording: (mode = "mix") => triggerSongRecordingDownload(mode),
       getState: () => ({ ...state, settings: { ...settings }, bounds: getBounds() }),
       unmount: () => {
         state.mounted = false;

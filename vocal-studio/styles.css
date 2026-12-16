@@ -896,6 +896,18 @@
   font-style: italic;
 }
 
+.vocal-studio-root .vs-btn-download {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.52);
+  color: #a7f3d0;
+}
+
+.vocal-studio-root .vs-btn-download:hover {
+  background: rgba(16, 185, 129, 0.28);
+  border-color: #34d399;
+  color: #ffffff;
+}
+
 @media (max-width: 920px) {
   .vocal-studio-root .vs-stage-grid,
   .vocal-studio-root .vs-report-charts-grid,

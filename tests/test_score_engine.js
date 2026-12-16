@@ -4639,6 +4639,15 @@ const {
   assertValidProjectScripts("Test 51");
   assertDomIdIntegrity();
 
+  // Verify vocal recording download controls exist across Vocal Studio & Tune Test
+  const vocalAppSrc = fs.readFileSync(path.join(__dirname, "..", "vocal-studio", "js", "vocal-app.js"), "utf8");
+  const vocalAudioSrc = fs.readFileSync(path.join(__dirname, "..", "vocal-studio", "js", "vocal-audio.js"), "utf8");
+  ["songDownloadMixBtn", "songDownloadVoiceBtn", "replayDownloadMixBtn", "replayDownloadVoiceBtn", "warmupDownloadVoiceBtn"].forEach(attr => {
+    assert.ok(vocalAppSrc.includes(`data-vs="${attr}"`), `vocal-app.js must render download control ${attr}`);
+  });
+  assert.ok(vocalAudioSrc.includes("downloadLastRecording") && vocalAudioSrc.includes("encodePcmToWav"), "vocal-audio.js must provide WAV recording download API");
+  assert.ok(html.includes('id="tuneDownloadVoiceBtn"'), "index.html must include Tune Test #tuneDownloadVoiceBtn");
+
   console.log("✔ Test 51: 🎼 Milestone 57 Custom Song Studio UI, Persistence, 16th Rests & Cross-Module Sync passed");
 }
 
