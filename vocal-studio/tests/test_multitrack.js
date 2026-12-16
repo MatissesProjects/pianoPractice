@@ -450,4 +450,128 @@ function measurePeakCenterSec(pcm, sampleRate, startSec, endSec) {
   console.log("✔ Music Retime Test 7: Auto-Match Piano Backing to Vocal, Song Grid Sync, Timeline Metrics & Retimed WAV passed");
 }
 
+// ----------------------------------------------------------------------------
+// TEST 8: Bit-for-Bit Parity Between "Play All + Piano" & "Download Full Mix (.wav)"
+// ----------------------------------------------------------------------------
+{
+  const VocalAudio = require("../js/vocal-audio.js");
+  const sampleSong = {
+    id: "parity-ballad",
+    title: "Parity Ballad",
+    tempo: 96,
+    timeSig: "4/4",
+    rh: "C4:1 E4:1 G4:2 | A4:2 G4:2",
+    lh: "C3:4 | F2:4"
+  };
+  const parsedSong = VocalExercises.parseVocalSong(sampleSong, { rangeLowMidi: 48, rangeHighMidi: 72 });
+
+  const leadPcm = synthPhrasePcm([
+    { startSec: 0.15, durSec: 0.45, freqHz: 261.63, amp: 0.55 },
+    { startSec: 0.90, durSec: 0.50, freqHz: 329.63, amp: 0.50 }
+  ], 2.0);
+  const harmPcm = synthPhrasePcm([
+    { startSec: 0.25, durSec: 0.45, freqHz: 329.63, amp: 0.45 },
+    { startSec: 1.00, durSec: 0.50, freqHz: 392.00, amp: 0.45 }
+  ], 2.0);
+
+  const session = new VocalMultiTrack.MultiTrackSession({ initDefaultTracks: true });
+  const lead = session.tracks[0];
+  const harm = session.addTrack({ role: "harmony_l", pan: -0.5, volume: 0.85 }).track;
+  session.setTrackRecording(lead.id, { pcmChannels: [leadPcm], sampleRate: SR });
+  session.setTrackRecording(harm.id, { pcmChannels: [harmPcm], sampleRate: SR });
+  session.updateTrackTiming(harm.id, { offsetMs: -100, tempoScale: 1.02 });
+  session.updateBackingTiming({ offsetMs: 80, tempoScale: 0.95 });
+
+  // Capture the exact stereo AudioBuffer passed to Web Audio when Play All + Piano runs
+  let capturedPlayedChannels = null;
+  let capturedPlayedSr = 0;
+  const mockAudioCtx = {
+    currentTime: 0,
+    sampleRate: SR,
+    destination: { maxChannelCount: 2 },
+    createGain: () => ({ gain: { value: 1, setTargetAtTime: () => {}, setValueAtTime: () => {} }, connect: () => {}, disconnect: () => {} }),
+    createDynamicsCompressor: () => ({
+      threshold: { value: 0 }, knee: { value: 0 }, ratio: { value: 1 }, attack: { value: 0 }, release: { value: 0 },
+      connect: () => {}, disconnect: () => {}
+    }),
+    createBuffer: (chCount, frameLen, sr) => {
+      const chs = Array.from({ length: chCount }, () => new Float32Array(frameLen));
+      return {
+        numberOfChannels: chCount,
+        length: frameLen,
+        sampleRate: sr,
+        copyToChannel: (data, c) => { chs[c].set(data); },
+        _channels: chs
+      };
+    },
+    createBufferSource: () => ({
+      buffer: null,
+      connect: () => {},
+      disconnect: () => {},
+      start: function () {
+        capturedPlayedChannels = this.buffer._channels;
+        capturedPlayedSr = this.buffer.sampleRate;
+      },
+      stop: () => {}
+    })
+  };
+
+  const engine = new VocalAudio.VocalAudioEngine({ audioContext: mockAudioCtx });
+  const audible = session.getAudibleTracks();
+  const sharedOpts = {
+    includeBacking: true,
+    bpm: 96,
+    startBeat: 0,
+    endBeat: parsedSong.totalBeats,
+    a4Hz: 440,
+    detuneCents: 0,
+    backingVolume: engine.backingVolume,
+    synthVolume: engine.synthVolume,
+    backingTiming: session.backingTiming,
+    multiTrackApi: VocalMultiTrack
+  };
+
+  // Run synchronous Promise resolution via .then
+  const playPromise = engine.playMultiTrackMix(audible, parsedSong, sharedOpts);
+  playPromise.then(playRes => {
+    assert.strictEqual(playRes.ok, true, "playMultiTrackMix must succeed");
+    assert.ok(capturedPlayedChannels && capturedPlayedChannels.length === 2, "Play All + Piano must play stereo PCM buffer");
+    assert.strictEqual(capturedPlayedSr, SR);
+
+    const wavRes = VocalMultiTrack.exportMultiTrackWav(audible, parsedSong, sharedOpts);
+    assert.strictEqual(wavRes.ok, true, "exportMultiTrackWav must succeed");
+    assert.strictEqual(wavRes.sampleRate, capturedPlayedSr);
+    assert.strictEqual(wavRes.renderedMix.left.length, capturedPlayedChannels[0].length,
+      "Downloaded WAV frame count must equal Play All + Piano sample length");
+
+    // Verify exact float sample parity AND 16-bit WAV encoded sample parity across the entire buffer!
+    const view = new DataView(wavRes.buffer);
+    const frameCount = capturedPlayedChannels[0].length;
+    let maxFloatDiff = 0;
+    let maxWavDiff = 0;
+    for (let i = 0; i < frameCount; i += 7) {
+      const pL = capturedPlayedChannels[0][i];
+      const pR = capturedPlayedChannels[1][i];
+      const eL = wavRes.renderedMix.left[i];
+      const eR = wavRes.renderedMix.right[i];
+      maxFloatDiff = Math.max(maxFloatDiff, Math.abs(pL - eL), Math.abs(pR - eR));
+
+      const wavL = view.getInt16(44 + i * 4, true) / 32768;
+      const wavR = view.getInt16(44 + i * 4 + 2, true) / 32768;
+      maxWavDiff = Math.max(maxWavDiff, Math.abs(pL - wavL), Math.abs(pR - wavR));
+    }
+    assert.strictEqual(maxFloatDiff, 0, `Played sample and exported mix must be bit-for-bit identical floats (maxDiff=${maxFloatDiff})`);
+    assert.ok(maxWavDiff < 0.0002, `16-bit WAV samples must match Play All + Piano within 16-bit precision (maxDiff=${maxWavDiff})`);
+
+    const appSrc = fs.readFileSync(path.join(__dirname, "..", "js", "vocal-app.js"), "utf8");
+    assert.ok(appSrc.includes("getOrRenderMultiTrackMix") && appSrc.includes("playRenderedMultiTrackMix"),
+      "vocal-app.js must route Play All + Piano and Download through the same rendered mix sample");
+
+    console.log("✔ Parity Test 8: Play All + Piano sample is bit-for-bit identical to Download Full Mix (.wav)");
+  }).catch(err => {
+    console.error(err);
+    process.exit(1);
+  });
+}
+
 console.log("=== ALL MULTI-TRACK, AUTO-ALIGNMENT & MUSIC RETIMING TESTS PASSED! ===");

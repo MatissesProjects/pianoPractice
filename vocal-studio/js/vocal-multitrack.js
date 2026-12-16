@@ -1698,17 +1698,18 @@
   }
 
   /**
-   * Renders a full multi-track stereo mixdown (with optional retimed piano backing) into a 16-bit Stereo WAV Blob.
+   * Canonical stereo master mix renderer used by BOTH live "Play All + Piano" playback
+   * AND "Download Full Mix (.wav)" so playback and download produce the exact same sample!
    */
-  function exportMultiTrackWav(audibleTracks, parsedSong = null, options = {}) {
+  function renderMultiTrackMix(audibleTracks, parsedSong = null, options = {}) {
     const tracksWithPcm = (Array.isArray(audibleTracks) ? audibleTracks : [])
-      .filter(t => t && Array.isArray(t.pcmChannels) && t.pcmChannels.length);
+      .filter(t => t && Array.isArray(t.pcmChannels) && t.pcmChannels.length && t.pcmChannels[0] && t.pcmChannels[0].length);
 
     if (!tracksWithPcm.length) {
-      return { ok: false, error: "Record at least one vocal track before exporting your multi-track mix." };
+      return { ok: false, error: "Record at least one vocal track first." };
     }
 
-    const sr = options.sampleRate || tracksWithPcm[0].sampleRate || 44100;
+    const sr = Math.max(8000, Math.round(options.sampleRate || tracksWithPcm[0].sampleRate || 44100));
     const includeBacking = options.includeBacking !== false && Boolean(parsedSong);
     const backingTiming = options.backingTiming || {};
     const backingTempoScale = clamp(
@@ -1725,8 +1726,12 @@
     let maxVocalLen = 0;
     tracksWithPcm.forEach(t => {
       const baseLen = t.pcmChannels[0] ? t.pcmChannels[0].length : 0;
-      const effLen = Math.round(baseLen / (t.tempoScale || 1.0)) + Math.max(0, Math.round(((t.offsetMs || 0) / 1000) * sr));
-      if (effLen > maxVocalLen) maxVocalLen = effLen;
+      let effLen = Math.round(baseLen / (t.tempoScale || 1.0));
+      if (Array.isArray(t.warpPoints) && t.warpPoints.length >= 2) {
+        effLen = Math.round(t.warpPoints[t.warpPoints.length - 1].targetSec * sr);
+      }
+      const total = effLen + Math.max(0, Math.round(((t.offsetMs || 0) / 1000) * sr));
+      if (total > maxVocalLen) maxVocalLen = total;
     });
 
     let backingMono = null;
@@ -1741,6 +1746,7 @@
         detuneCents: options.detuneCents || 0,
         a4Hz: options.a4Hz || 440,
         backingVolume: typeof options.backingVolume === "number" ? options.backingVolume : 0.65,
+        synthVolume: typeof options.synthVolume === "number" ? options.synthVolume : 1.0,
         minLengthSamples: maxVocalLen
       });
     }
@@ -1749,18 +1755,46 @@
       sampleRate: sr,
       backingOffsetMs
     });
+
+    return {
+      ok: true,
+      left: mixed.left,
+      right: mixed.right,
+      sampleRate: sr,
+      durationSec: mixed.durationSec,
+      activeTrackCount: mixed.activeTrackCount,
+      trackCount: tracksWithPcm.length,
+      includeBacking
+    };
+  }
+
+  /**
+   * Renders a full multi-track stereo mixdown (or encodes a pre-rendered Play All + Piano sample)
+   * into a 16-bit Stereo WAV Blob.
+   */
+  function exportMultiTrackWav(audibleTracks, parsedSong = null, options = {}) {
+    const rendered = (options.renderedMix && options.renderedMix.ok && options.renderedMix.left && options.renderedMix.right)
+      ? options.renderedMix
+      : renderMultiTrackMix(audibleTracks, parsedSong, options);
+
+    if (!rendered || !rendered.ok) {
+      return { ok: false, error: (rendered && rendered.error) || "Record at least one vocal track before exporting your multi-track mix." };
+    }
+
     const wavBuffer = VocalAudio && typeof VocalAudio.encodePcmToWav === "function"
-      ? VocalAudio.encodePcmToWav([mixed.left, mixed.right], sr)
+      ? VocalAudio.encodePcmToWav([rendered.left, rendered.right], rendered.sampleRate)
       : null;
 
     if (!wavBuffer) {
       return { ok: false, error: "WAV encoder unavailable." };
     }
 
+    const trackCount = rendered.trackCount || (Array.isArray(audibleTracks) ? audibleTracks.length : 1);
+    const includeBacking = Boolean(rendered.includeBacking);
     const baseName = options.filenameBase || (parsedSong && parsedSong.title) || "multitrack-vocal-session";
     const suffix = includeBacking
-      ? `multitrack-${tracksWithPcm.length}trk-mix`
-      : `multitrack-${tracksWithPcm.length}trk-vocals`;
+      ? `multitrack-${trackCount}trk-mix`
+      : `multitrack-${trackCount}trk-vocals`;
     const filename = (VocalAudio && typeof VocalAudio.sanitizeDownloadFilename === "function")
       ? VocalAudio.sanitizeDownloadFilename(baseName, suffix, "wav")
       : `${baseName}-${suffix}.wav`;
@@ -1773,11 +1807,12 @@
       filename,
       mimeType: "audio/wav",
       format: "wav",
-      sampleRate: sr,
+      sampleRate: rendered.sampleRate,
       channels: 2,
-      trackCount: tracksWithPcm.length,
-      durationSec: mixed.durationSec,
-      sizeBytes: wavBuffer.byteLength
+      trackCount,
+      durationSec: rendered.durationSec,
+      sizeBytes: wavBuffer.byteLength,
+      renderedMix: rendered
     };
   }
 
@@ -1801,6 +1836,7 @@
     estimateBackingRetimeForTrack,
     renderProcessedTrackPcm,
     mixMultiTrackStereoPcm,
+    renderMultiTrackMix,
     exportMultiTrackWav
   };
 });

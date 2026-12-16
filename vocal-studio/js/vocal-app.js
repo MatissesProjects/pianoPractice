@@ -819,7 +819,8 @@
       mtRecordingTargetId: null,
       mtSyncTarget: "reference",
       mtAlignMode: "elastic",
-      mtOpenWarpTrackId: null
+      mtOpenWarpTrackId: null,
+      mtLastRenderedCache: null
     };
 
     function showAlert(msg) {
@@ -2361,6 +2362,89 @@
       return target;
     }
 
+    function buildMultiTrackMixOptions(includeBacking = true) {
+      const sec = (state.songSectionEndBeat > state.songSectionStartBeat)
+        ? { startBeat: state.songSectionStartBeat, endBeat: state.songSectionEndBeat }
+        : getActiveSongSection();
+      const withPiano = Boolean(includeBacking && state.parsedSong && state.songBackingEnabled);
+      return {
+        includeBacking: withPiano,
+        parsedSong: withPiano ? state.parsedSong : null,
+        filenameBase: state.parsedSong ? state.parsedSong.title : "multitrack-vocals",
+        bpm: getActiveSongBpm(),
+        startBeat: sec.startBeat,
+        endBeat: sec.endBeat,
+        a4Hz: settings.a4Hz,
+        detuneCents: state.songDetuneCents,
+        backingVolume: withPiano ? audio.backingVolume : 0,
+        synthVolume: audio.synthVolume,
+        backingTiming: multiTrack && multiTrack.backingTiming
+          ? { offsetMs: multiTrack.backingTiming.offsetMs || 0, tempoScale: multiTrack.backingTiming.tempoScale || 1.0 }
+          : { offsetMs: 0, tempoScale: 1.0 }
+      };
+    }
+
+    function computeMultiTrackMixSignature(audibleTracks, mixOpts) {
+      const trkSig = (audibleTracks || []).map(t => [
+        t.id,
+        t.recordedAt || "",
+        t.sampleRate || 44100,
+        t.pcmChannels && t.pcmChannels[0] ? t.pcmChannels[0].length : 0,
+        t.volume,
+        t.pan,
+        t.pitchShift || 0,
+        t.offsetMs || 0,
+        t.tempoScale || 1,
+        Array.isArray(t.warpPoints) ? t.warpPoints.map(w => `${w.targetSec}:${w.srcSec}`).join(",") : ""
+      ].join("|")).join(";;");
+      const songSig = mixOpts.parsedSong
+        ? `${mixOpts.parsedSong.id}|${mixOpts.parsedSong.transposeShift}|${mixOpts.bpm}|${mixOpts.startBeat}|${mixOpts.endBeat}|${mixOpts.a4Hz}|${mixOpts.detuneCents}|${mixOpts.backingVolume}|${mixOpts.synthVolume}|${mixOpts.backingTiming.offsetMs}|${mixOpts.backingTiming.tempoScale}`
+        : "none";
+      return `${mixOpts.includeBacking ? 1 : 0}::${songSig}::${trkSig}`;
+    }
+
+    async function getOrRenderMultiTrackMix(audibleTracks, includeBacking = true) {
+      if (!M.VocalMultiTrack || typeof M.VocalMultiTrack.renderMultiTrackMix !== "function") {
+        return { ok: false, error: "Multi-track engine unavailable." };
+      }
+      await ensureTracksPcmDecoded(audibleTracks);
+      const mixOpts = buildMultiTrackMixOptions(includeBacking);
+      const sig = computeMultiTrackMixSignature(audibleTracks, mixOpts);
+      if (state.mtLastRenderedCache && state.mtLastRenderedCache.signature === sig && state.mtLastRenderedCache.renderedMix) {
+        return { ok: true, renderedMix: state.mtLastRenderedCache.renderedMix, mixOpts, fromCache: true };
+      }
+      const renderedMix = M.VocalMultiTrack.renderMultiTrackMix(audibleTracks, mixOpts.parsedSong, mixOpts);
+      if (!renderedMix || !renderedMix.ok) {
+        return { ok: false, error: (renderedMix && renderedMix.error) || "Unable to render multi-track mix.", mixOpts };
+      }
+      state.mtLastRenderedCache = { signature: sig, renderedMix, includeBacking: mixOpts.includeBacking };
+      return { ok: true, renderedMix, mixOpts, fromCache: false };
+    }
+
+    async function playRenderedMultiTrackMix(includeBacking = true) {
+      if (!multiTrack) return { ok: false };
+      const audible = multiTrack.getAudibleTracks();
+      if (!audible.length) {
+        showAlert(includeBacking
+          ? "Record at least one vocal track first to play your multi-track mix!"
+          : "Record at least one vocal track first to hear your vocal stack!");
+        return { ok: false };
+      }
+      const built = await getOrRenderMultiTrackMix(audible, includeBacking);
+      if (!built.ok || !built.renderedMix) {
+        showAlert(built.error || "Unable to play multi-track mix.");
+        return { ok: false };
+      }
+      showAlert(built.mixOpts.includeBacking
+        ? `▶ Playing ${audible.length} vocal track${audible.length === 1 ? "" : "s"} + piano accompaniment…`
+        : `🎤 Playing ${audible.length} vocal track${audible.length === 1 ? "" : "s"} (a cappella)…`);
+      return audio.playMultiTrackMix(audible, built.mixOpts.parsedSong, {
+        ...built.mixOpts,
+        renderedMix: built.renderedMix,
+        multiTrackApi: M.VocalMultiTrack
+      });
+    }
+
     async function triggerMultiTrackDownload(includeBacking = true) {
       if (!multiTrack || !M.VocalMultiTrack) return { ok: false, error: "Multi-track engine unavailable." };
       const audible = multiTrack.getAudibleTracks();
@@ -2369,19 +2453,16 @@
         return { ok: false, error: "No audible tracks." };
       }
 
-      showAlert(includeBacking ? `Mixing ${audible.length} vocal track(s) + piano backing (.wav)…` : `Mixing ${audible.length} vocal track(s) (.wav)…`);
-      await ensureTracksPcmDecoded(audible);
+      showAlert(includeBacking ? `Preparing Play All + Piano mix (.wav)…` : `Preparing ${audible.length} vocal track(s) (.wav)…`);
+      const built = await getOrRenderMultiTrackMix(audible, includeBacking);
+      if (!built.ok || !built.renderedMix) {
+        showAlert(built.error || "Unable to render multi-track WAV.");
+        return { ok: false, error: built.error };
+      }
 
-      const exported = M.VocalMultiTrack.exportMultiTrackWav(audible, state.parsedSong, {
-        includeBacking: Boolean(includeBacking && state.parsedSong),
-        filenameBase: state.parsedSong ? state.parsedSong.title : "multitrack-vocals",
-        bpm: getActiveSongBpm(),
-        startBeat: state.songSectionStartBeat,
-        endBeat: state.songSectionEndBeat,
-        a4Hz: settings.a4Hz,
-        detuneCents: state.songDetuneCents,
-        backingVolume: state.songBackingEnabled ? audio.backingVolume : 0,
-        backingTiming: multiTrack.backingTiming
+      const exported = M.VocalMultiTrack.exportMultiTrackWav(audible, built.mixOpts.parsedSong, {
+        ...built.mixOpts,
+        renderedMix: built.renderedMix
       });
 
       if (!exported.ok || !exported.blob) {
@@ -2403,7 +2484,7 @@
           setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) {} }, 1500);
         }
       }
-      showAlert(`✓ Downloaded ${exported.filename} (${exported.trackCount} track${exported.trackCount === 1 ? "" : "s"}, ${exported.durationSec.toFixed(1)}s stereo WAV)`);
+      showAlert(`✓ Downloaded ${exported.filename} (${exported.trackCount} track${exported.trackCount === 1 ? "" : "s"}, ${exported.durationSec.toFixed(1)}s stereo WAV — exact Play All${built.mixOpts.includeBacking ? " + Piano" : ""} mix)`);
       return exported;
     }
 
@@ -2938,34 +3019,11 @@
     });
 
     q("mtPlayAllMixBtn")?.addEventListener("click", async () => {
-      if (!multiTrack) return;
-      const audible = multiTrack.getAudibleTracks();
-      if (!audible.length) {
-        showAlert("Record at least one vocal track first to play your multi-track mix!");
-        return;
-      }
-      showAlert(`▶ Playing ${audible.length} vocal track${audible.length === 1 ? "" : "s"} + piano accompaniment…`);
-      await audio.playMultiTrackMix(audible, state.parsedSong, {
-        includeBacking: Boolean(state.songBackingEnabled && state.parsedSong),
-        bpm: getActiveSongBpm(),
-        startBeat: state.songSectionStartBeat,
-        endBeat: state.songSectionEndBeat,
-        a4Hz: settings.a4Hz,
-        detuneCents: state.songDetuneCents,
-        backingTiming: multiTrack.backingTiming,
-        multiTrackApi: M.VocalMultiTrack
-      });
+      await playRenderedMultiTrackMix(true);
     });
 
     q("mtPlayVocalsBtn")?.addEventListener("click", async () => {
-      if (!multiTrack) return;
-      const audible = multiTrack.getAudibleTracks();
-      if (!audible.length) {
-        showAlert("Record at least one vocal track first to hear your vocal stack!");
-        return;
-      }
-      showAlert(`🎤 Playing ${audible.length} vocal track${audible.length === 1 ? "" : "s"} (a cappella)…`);
-      await audio.playMultiTrackMix(audible, null, { includeBacking: false, multiTrackApi: M.VocalMultiTrack });
+      await playRenderedMultiTrackMix(false);
     });
 
     q("mtStopAllBtn")?.addEventListener("click", async () => {
@@ -2995,6 +3053,15 @@
       audio.playLastVoiceRecording({ semitones: state.replayVoiceShift });
     });
     async function triggerSongRecordingDownload(mode = "mix") {
+      // Whenever Multi-Track has recorded audible tracks, download the EXACT Play All + Piano
+      // (or Vocals Only) rendered stereo mix so Download always matches Play All + Piano!
+      if (multiTrack && M.VocalMultiTrack) {
+        const audible = multiTrack.getAudibleTracks();
+        if (audible.length > 0 && !(state.replayVoiceShift && audible.length === 1)) {
+          return triggerMultiTrackDownload(mode === "mix");
+        }
+      }
+
       if (!audio.hasVoiceRecording()) {
         showAlert("Sing a song take with your microphone first before downloading your recorded track.");
         return { ok: false, error: "No recording available." };
@@ -3005,7 +3072,7 @@
         parsedSong: state.parsedSong,
         filenameBase: state.parsedSong ? state.parsedSong.title : "sing-along-track",
         semitones: state.replayVoiceShift || 0,
-        bpm: Math.max(40, (state.parsedSong ? state.parsedSong.tempo : 96) * state.songSpeed),
+        bpm: getActiveSongBpm(),
         startBeat: state.songSectionStartBeat,
         endBeat: state.songSectionEndBeat,
         a4Hz: settings.a4Hz,
@@ -3020,7 +3087,11 @@
       return res;
     }
 
-    q("songHearMixBtn")?.addEventListener("click", () => {
+    q("songHearMixBtn")?.addEventListener("click", async () => {
+      if (multiTrack && multiTrack.getAudibleTracks().length > 0 && !state.replayVoiceShift) {
+        await playRenderedMultiTrackMix(true);
+        return;
+      }
       if (!audio.hasVoiceRecording()) {
         showAlert("Sing a song take with your microphone first to hear your voice mixed with the piano accompaniment.");
         return;
@@ -3028,7 +3099,7 @@
       showAlert("");
       audio.playLastVoiceWithBacking(state.parsedSong, {
         semitones: state.replayVoiceShift,
-        bpm: Math.max(40, (state.parsedSong ? state.parsedSong.tempo : 96) * state.songSpeed),
+        bpm: getActiveSongBpm(),
         startBeat: state.songSectionStartBeat,
         endBeat: state.songSectionEndBeat,
         a4Hz: settings.a4Hz,

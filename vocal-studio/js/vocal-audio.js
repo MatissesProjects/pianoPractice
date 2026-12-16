@@ -436,9 +436,43 @@
     }
 
     /**
-     * Plays back multiple recorded vocal tracks simultaneously in tight Web Audio sync
-     * (with per-track WSOLA retiming/elastic warp, millisecond offset, volume, stereo pan,
-     * and OLA pitch shift) plus optional retimed piano backing chords.
+     * Plays a pre-rendered stereo Float32Array PCM mix through a single sample-accurate
+     * Web Audio BufferSource (zero setTimeout jitter, bit-for-bit identical to WAV export!).
+     */
+    playStereoPcmBuffer(left, right, sampleRate = 44100, options = {}) {
+      if (!options.keepRecording) {
+        if (this.isRecordingVoice) this.stopVoiceRecording();
+      }
+      this.stopVoicePlayback();
+      if (!left || !left.length) return { ok: false, durationSec: 0 };
+
+      const ctx = this.ensureAudioContext();
+      const outBus = this.synthLimiter || ctx.destination;
+      const sr = Math.max(8000, Math.round(sampleRate || ctx.sampleRate || 44100));
+      const isStereo = Boolean(right && right.length === left.length);
+      const audioBuf = ctx.createBuffer(isStereo ? 2 : 1, left.length, sr);
+      audioBuf.copyToChannel(left, 0);
+      if (isStereo) audioBuf.copyToChannel(right, 1);
+
+      const src = ctx.createBufferSource();
+      src.buffer = audioBuf;
+      src.connect(outBus);
+
+      const entry = { src, gain: null, panner: null, trackId: "__master_mix__" };
+      this.activeMultiTrackSources.push(entry);
+      src.onended = () => {
+        const idx = this.activeMultiTrackSources.indexOf(entry);
+        if (idx >= 0) this.activeMultiTrackSources.splice(idx, 1);
+        try { src.disconnect(); } catch (e) {}
+      };
+      src.start(ctx.currentTime + 0.02);
+      return { ok: true, durationSec: left.length / sr };
+    }
+
+    /**
+     * Plays back multiple recorded vocal tracks simultaneously in tight Web Audio sync.
+     * When `VocalMultiTrack.renderMultiTrackMix` is available, plays the EXACT same
+     * rendered stereo PCM sample that Download (.wav) exports (zero jitter, 100% parity!).
      */
     async playMultiTrackMix(tracks, parsedSong = null, options = {}) {
       if (!options.keepRecording) {
@@ -453,7 +487,7 @@
       const outBus = this.synthLimiter || ctx.destination;
       const mtApi = options.multiTrackApi || (typeof window !== "undefined" && window.VocalStudioModules && window.VocalStudioModules.VocalMultiTrack) || null;
 
-      // Ensure PCM is decoded for every track before scheduling so all tracks start on the exact same sample!
+      // Ensure PCM is decoded for every track before rendering/scheduling
       const prepared = [];
       for (let i = 0; i < list.length; i++) {
         const trk = list[i];
@@ -475,6 +509,27 @@
       }
 
       if (!prepared.length) return { ok: false, startedCount: 0, maxDurationSec: 0 };
+
+      // Unified sample-accurate master render path (guarantees Play All + Piano === Download WAV!)
+      if (options.renderedMix && options.renderedMix.left && options.renderedMix.left.length) {
+        const rm = options.renderedMix;
+        this.lastRenderedMultiTrackMix = rm;
+        const played = this.playStereoPcmBuffer(rm.left, rm.right, rm.sampleRate, { keepRecording: options.keepRecording });
+        return { ok: played.ok, startedCount: rm.activeTrackCount || prepared.length, maxDurationSec: rm.durationSec, renderedMix: rm };
+      }
+
+      if (mtApi && typeof mtApi.renderMultiTrackMix === "function") {
+        const rendered = mtApi.renderMultiTrackMix(prepared.map(p => p.trk), parsedSong, {
+          ...options,
+          backingVolume: options.backingVolume !== undefined ? options.backingVolume : this.backingVolume,
+          synthVolume: options.synthVolume !== undefined ? options.synthVolume : this.synthVolume
+        });
+        if (rendered && rendered.ok && rendered.left && rendered.left.length) {
+          this.lastRenderedMultiTrackMix = rendered;
+          const played = this.playStereoPcmBuffer(rendered.left, rendered.right, rendered.sampleRate, { keepRecording: options.keepRecording });
+          return { ok: played.ok, startedCount: rendered.activeTrackCount || prepared.length, maxDurationSec: rendered.durationSec, renderedMix: rendered };
+        }
+      }
 
       const startAt = ctx.currentTime + 0.04;
       let maxDurationSec = 0;
@@ -1074,7 +1129,7 @@
    */
   function synthesizeBackingTrackPcm(parsedSong, options = {}) {
     const sr = Math.max(8000, Math.round(Number(options.sampleRate) || 44100));
-    const bpm = Math.max(40, Number(options.bpm) || (parsedSong && parsedSong.tempo) || 96);
+    const bpm = Math.max(30, Number(options.bpm) || (parsedSong && parsedSong.tempo) || 96);
     const startBeat = typeof options.startBeat === "number" ? options.startBeat : 0;
     const endBeat = typeof options.endBeat === "number" && options.endBeat > startBeat
       ? options.endBeat
@@ -1083,6 +1138,7 @@
     const detuneCents = typeof options.detuneCents === "number" && isFinite(options.detuneCents) ? options.detuneCents : 0;
     const a4Hz = options.a4Hz || 440;
     const backingVol = typeof options.backingVolume === "number" ? Math.max(0, Math.min(1, options.backingVolume)) : 0.65;
+    const synthVol = typeof options.synthVolume === "number" ? Math.max(0, Math.min(1.5, options.synthVolume)) : 1.0;
 
     const secPerBeat = 60 / bpm;
     const sectionDurationSec = Math.max(0, (endBeat - startBeat) * secPerBeat + 0.6);
@@ -1091,7 +1147,7 @@
       Math.round(Number(options.minLengthSamples) || 0)
     );
     const out = new Float32Array(totalSamples);
-    if (!parsedSong || !Array.isArray(parsedSong.accompaniment) || backingVol <= 0.01) {
+    if (!parsedSong || !Array.isArray(parsedSong.accompaniment) || backingVol <= 0.01 || synthVol <= 0.01) {
       return out;
     }
 
@@ -1104,7 +1160,7 @@
 
       const onsetSec = Math.max(0, (ev.onsetBeat - startBeat) * secPerBeat);
       const durSec = Math.max(0.18, Math.min(4.5, (ev.beats || 1) * secPerBeat * 0.92));
-      const perVoicePeak = Math.min(0.20, (0.24 * backingVol) / Math.sqrt(ev.midis.length));
+      const perVoicePeak = Math.min(0.20, (0.24 * backingVol) / Math.sqrt(ev.midis.length)) * synthVol;
 
       ev.midis.forEach((rawMidi, idx) => {
         const midi = rawMidi + semitones;
