@@ -15,12 +15,12 @@
         <p class="subtitle">Multi-mode piano academy: interactive score reading, sight-reading drills, ear training, scale studio & metronome</p>
       </div>
       <div class="header-audio-deck">
-        <div class="audio-output-control" id="audioOutputControl" title="Audio Output Destination (Headphones, Speakers, Audio Interface)">
+        <div class="audio-output-control" id="audioOutputControl" title="Audio Output Destination & Channel Routing (Headphones, Speakers, VoiceMeeter, Audio Interface)">
           <span class="audio-output-icon" id="audioOutputStatusIcon">🎧</span>
           <div class="audio-output-select-wrap">
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:0.4rem;">
+            <div class="audio-output-label-row">
               <span class="audio-output-label" id="audioOutputLabel">Audio Output:</span>
-              <span class="audio-route-badge" id="audioOutputRouteBadge" title="Active Hardware Audio Output & Channel Routing">Ch 1+2</span>
+              <span class="audio-route-badge" id="audioOutputRouteBadge" title="Active Hardware Audio Output & Channel Routing">Ch 1+2 (2ch)</span>
             </div>
             <select id="audioOutputSelect" class="audio-output-select" aria-label="Select Audio Output Device">
               <option value="default">Default Audio Device</option>
@@ -28,7 +28,7 @@
           </div>
           <div class="audio-output-select-wrap">
             <span class="audio-output-label" id="audioOutputChannelLabel">Output Channel:</span>
-            <select id="audioOutputChannelSelect" class="audio-output-select audio-channel-select" aria-label="Select Audio Output Channel Routing" title="Route audio output to Stereo (Ch 1+2), Channel 1 (Left), Channel 2 (Right), Split Hands (LH→Ch1 / RH→Ch2), or Multi-Channel Interface Outputs">
+            <select id="audioOutputChannelSelect" class="audio-output-select audio-channel-select" aria-label="Select Audio Output Channel Routing" title="Route audio output directly to Stereo (Ch 1+2), Channel 1 (Left), Channel 2 (Right), Split Hands (LH→Ch1 / RH→Ch2), or Multi-Channel Interface Outputs">
               <option value="stereo">🔊 Stereo (Ch 1+2 Both)</option>
               <option value="ch1">◀️ Channel 1 Only (Left / Out 1)</option>
               <option value="ch2">▶️ Channel 2 Only (Right / Out 2)</option>
@@ -49,9 +49,49 @@
             </select>
           </div>
           <div class="audio-output-actions">
-            <button type="button" id="openAudioPickerBtn" class="refresh-devices-btn" title="Open native system audio output picker (Chrome/Edge)">✨</button>
-            <button type="button" id="refreshAudioDevicesBtn" class="refresh-devices-btn" title="Discover & rescan all computer audio output devices">🔄</button>
-            <button type="button" id="testAudioOutputBtn" class="refresh-devices-btn" title="Play test audio chime through selected output & channel">🔔</button>
+            <button type="button" id="audioRoutingPanelBtn" class="refresh-devices-btn audio-route-btn" aria-haspopup="dialog" aria-expanded="false" title="Open visual Audio Output & Channel Routing panel">🎛️ Route</button>
+            <button type="button" id="refreshAudioDevicesBtn" class="refresh-devices-btn audio-action-btn" title="Discover & unlock all computer audio output devices (VoiceMeeter, Audio Interface, Headphones)">🔄 Scan</button>
+            <button type="button" id="openAudioPickerBtn" class="refresh-devices-btn audio-action-btn" title="Open native system audio output picker (Chrome/Edge)">✨ Pick</button>
+            <button type="button" id="testAudioOutputBtn" class="refresh-devices-btn audio-action-btn" title="Play test audio chime through selected output & channel">🔔 Test</button>
+          </div>
+
+          <!-- Visual Audio Output & Channel Routing Popover -->
+          <div id="audioRoutingPopover" class="audio-routing-popover" style="display: none;" role="dialog" aria-label="Audio Output and Channel Routing">
+            <div class="arp-header">
+              <div>
+                <div class="arp-title">🎛️ Audio Output &amp; Channel Routing</div>
+                <div class="arp-subtitle">Click any output device or channel tile below — synced live with the header dropdowns.</div>
+              </div>
+              <div class="arp-header-right">
+                <span class="audio-route-badge" id="audioRoutingHwPill">2 HW Ch</span>
+                <button type="button" id="audioRoutingCloseBtn" class="arp-close-btn" aria-label="Close Audio Routing Panel">✕</button>
+              </div>
+            </div>
+
+            <div id="audioRoutingStatusNotice" class="arp-notice" style="display: none;"></div>
+
+            <div class="arp-section">
+              <div class="arp-section-head">
+                <span>1. Output Device (Speakers, Interface, VoiceMeeter / VB-Cable)</span>
+                <button type="button" id="audioRoutingPopoverScanBtn" class="arp-mini-btn">🔓 Scan / Unlock Outputs</button>
+              </div>
+              <div id="audioRoutingDeviceList" class="arp-device-list"></div>
+            </div>
+
+            <div class="arp-section">
+              <div class="arp-section-head">
+                <span>2. Output Channel Route</span>
+                <button type="button" id="audioRoutingPopoverTestBtn" class="arp-mini-btn arp-mini-btn-accent">🔔 Test Chime</button>
+              </div>
+              <div id="audioRoutingChannelGrid" class="arp-channel-grid"></div>
+            </div>
+
+            <div class="arp-footer">
+              <label class="arp-sync-label" title="When enabled, changing Piano Lab's output device or channel also routes Vocal Studio to the same destination">
+                <input type="checkbox" id="syncVocalOutputToggle">
+                <span>🎤 Also sync output &amp; channel to Vocal Studio</span>
+              </label>
+            </div>
           </div>
         </div>
 

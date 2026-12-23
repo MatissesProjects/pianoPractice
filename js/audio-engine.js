@@ -202,18 +202,211 @@ function applyAudioChannelGainsMatrix() {
   updateAudioOutputRouteBadge();
 }
 
+function getDetectedHardwareChannelCount() {
+  return Math.max(2, Math.min(32, (audioCtx && audioCtx.destination && audioCtx.destination.maxChannelCount) ? audioCtx.destination.maxChannelCount : 2));
+}
+
+function syncAudioChannelSelectOptions() {
+  const chSelect = document.getElementById("audioOutputChannelSelect");
+  const multiGroup = document.getElementById("audioMultiChannelOptGroup");
+  if (!chSelect || !multiGroup) return;
+
+  const maxHwCh = getDetectedHardwareChannelCount();
+  multiGroup.label = maxHwCh > 2
+    ? `─── Multi-Channel Interface (${maxHwCh} HW Ch Active) ───`
+    : `─── Multi-Channel Interface (${maxHwCh} HW Ch Detected) ───`;
+
+  // Dynamically add extra >8 channel options if a 10..32 channel interface is attached
+  multiGroup.querySelectorAll('option[data-dynamic-ch="1"]').forEach(el => el.remove());
+  if (maxHwCh > 8 && window.MusicTheory && typeof window.MusicTheory.getAudioChannelRoutingOptions === "function") {
+    const allOpts = window.MusicTheory.getAudioChannelRoutingOptions(maxHwCh);
+    const existingVals = new Set(Array.from(chSelect.options).map(o => o.value));
+    const allMultiOpt = multiGroup.querySelector('option[value="all_multi"]');
+    allOpts.forEach(optDef => {
+      if (!existingVals.has(optDef.id)) {
+        const opt = document.createElement("option");
+        opt.value = optDef.id;
+        opt.dataset.dynamicCh = "1";
+        opt.textContent = `${optDef.icon || "🎛️"} ${optDef.label}`;
+        if (allMultiOpt) multiGroup.insertBefore(opt, allMultiOpt);
+        else multiGroup.appendChild(opt);
+      }
+    });
+  }
+
+  if (Array.from(chSelect.options).some(o => o.value === selectedAudioChannelMode)) {
+    chSelect.value = selectedAudioChannelMode;
+  }
+}
+
+function broadcastAudioRoutingToVocalStudio() {
+  if (!syncVocalAudioOutput || typeof window === "undefined" || typeof window.dispatchEvent !== "function") return;
+  try {
+    window.dispatchEvent(new CustomEvent("piano-audio-routing-changed", {
+      detail: {
+        deviceId: selectedAudioOutputId === "default" ? "" : selectedAudioOutputId,
+        channelMode: selectedAudioChannelMode
+      }
+    }));
+  } catch (e) {}
+}
+
+function setAudioRoutingPopoverOpen(isOpen) {
+  const pop = document.getElementById("audioRoutingPopover");
+  const btn = document.getElementById("audioRoutingPanelBtn");
+  if (!pop || !btn) return;
+  pop.style.display = isOpen ? "flex" : "none";
+  btn.classList.toggle("is-open", isOpen);
+  btn.setAttribute("aria-expanded", isOpen.toString());
+  if (isOpen) {
+    renderAudioRoutingPopover();
+  }
+}
+
+function renderAudioRoutingPopover() {
+  const devListEl = document.getElementById("audioRoutingDeviceList");
+  const chGridEl = document.getElementById("audioRoutingChannelGrid");
+  const noticeEl = document.getElementById("audioRoutingStatusNotice");
+  const hwPill = document.getElementById("audioRoutingHwPill");
+  const syncToggle = document.getElementById("syncVocalOutputToggle");
+  if (!devListEl || !chGridEl) return;
+
+  const maxHwCh = getDetectedHardwareChannelCount();
+  if (hwPill) {
+    hwPill.textContent = `${maxHwCh} HW Ch`;
+    hwPill.classList.toggle("is-folded", false);
+  }
+  if (syncToggle) {
+    syncToggle.checked = Boolean(syncVocalAudioOutput);
+  }
+
+  // Honest status / guidance notice
+  if (noticeEl) {
+    const isFileProtocol = (typeof window !== "undefined" && window.location && window.location.protocol === "file:");
+    const hasMediaDevices = Boolean(navigator.mediaDevices && navigator.mediaDevices.enumerateDevices);
+    if (!hasMediaDevices || isFileProtocol) {
+      noticeEl.style.display = "block";
+      noticeEl.className = "arp-notice";
+      noticeEl.innerHTML = "<strong>Heads up (local file mode):</strong> Browsers restrict audio output device listing on <code>file://</code>. To see VoiceMeeter, VB-Cable, or your Audio Interface here, open via <code>http://localhost</code> (e.g., run <code>npx serve .</code> or <code>python -m http.server</code> in this folder).";
+    } else if (cachedAudioOutputs.length <= 1) {
+      noticeEl.style.display = "block";
+      noticeEl.className = "arp-notice is-info";
+      noticeEl.innerHTML = "Only the system default output is visible yet. Click <strong>🔓 Scan / Unlock Outputs</strong> to reveal all speakers, VoiceMeeter VAIO/AUX, VB-Cable, and audio interface outputs.";
+    } else if (maxHwCh <= 2) {
+      noticeEl.style.display = "block";
+      noticeEl.className = "arp-notice is-info";
+      noticeEl.innerHTML = "Selected output reports <strong>2 Hardware Channels (Stereo)</strong>. For separate Ableton tracks, route Piano Lab &amp; Vocal Studio to separate virtual inputs (e.g. VoiceMeeter VAIO vs AUX) or use a multi-channel (4–8+ ch) audio endpoint.";
+    } else {
+      noticeEl.style.display = "none";
+    }
+  }
+
+  // Render clickable device cards synced with #audioOutputSelect
+  const devSelect = document.getElementById("audioOutputSelect");
+  const deviceEntries = [];
+  const seenDev = new Set();
+  if (devSelect) {
+    Array.from(devSelect.options).forEach(opt => {
+      if (!opt.value || opt.value === "__discover__" || opt.value === "__system_picker__") return;
+      if (seenDev.has(opt.value)) return;
+      seenDev.add(opt.value);
+      const cached = cachedAudioOutputs.find(d => (d.deviceId || "default") === opt.value);
+      deviceEntries.push({
+        deviceId: opt.value,
+        label: opt.textContent,
+        category: (cached && cached.category) ? cached.category : (opt.value === "default" ? "Default System Output" : "Audio Output Device")
+      });
+    });
+  }
+
+  devListEl.innerHTML = "";
+  deviceEntries.forEach(dev => {
+    const isSel = (dev.deviceId === selectedAudioOutputId);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `arp-device-item${isSel ? " is-selected" : ""}`;
+    btn.dataset.deviceId = dev.deviceId;
+    btn.innerHTML = `
+      <div class="arp-device-main">
+        <div style="min-width:0;">
+          <div class="arp-device-name"></div>
+          <div class="arp-device-cat"></div>
+        </div>
+      </div>
+      <span class="arp-device-pill">${isSel ? "ACTIVE" : "SELECT"}</span>
+    `;
+    btn.querySelector(".arp-device-name").textContent = dev.label;
+    btn.querySelector(".arp-device-cat").textContent = dev.category;
+    btn.addEventListener("click", async () => {
+      await setAudioOutputDevice(dev.deviceId, true);
+      renderAudioRoutingPopover();
+    });
+    devListEl.appendChild(btn);
+  });
+
+  // Render clickable channel tiles synced with #audioOutputChannelSelect
+  const routingOptions = (window.MusicTheory && typeof window.MusicTheory.getAudioChannelRoutingOptions === "function")
+    ? window.MusicTheory.getAudioChannelRoutingOptions(maxHwCh)
+    : [
+        { id: "stereo", icon: "🔊", shortLabel: "Ch 1+2 (Stereo)", label: "Stereo (Ch 1+2 Both)", isHardwareNative: true },
+        { id: "ch1", icon: "◀️", shortLabel: "Ch 1 (Left)", label: "Channel 1 Only (Left)", isHardwareNative: true },
+        { id: "ch2", icon: "▶️", shortLabel: "Ch 2 (Right)", label: "Channel 2 Only (Right)", isHardwareNative: true },
+        { id: "split_hands", icon: "🎹", shortLabel: "LH:Ch1 / RH:Ch2", label: "Split Hands (LH→Ch1 / RH→Ch2)", isHardwareNative: true },
+        { id: "mono", icon: "⏺️", shortLabel: "Mono (1+2)", label: "Mono Sum (Ch 1+2 Equal)", isHardwareNative: true }
+      ];
+
+  chGridEl.innerHTML = "";
+  routingOptions.forEach(opt => {
+    const isSel = (opt.id === selectedAudioChannelMode);
+    const isNative = opt.isHardwareNative !== false;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `arp-ch-tile${isSel ? " is-selected" : ""}`;
+    btn.dataset.channelMode = opt.id;
+    btn.title = opt.description || opt.label;
+    btn.innerHTML = `
+      <div style="min-width:0;">
+        <div class="arp-ch-title"></div>
+        <div class="arp-ch-sub"></div>
+      </div>
+      <span class="arp-ch-tag${isNative ? "" : " is-folded"}">${isNative ? "NATIVE" : `${maxHwCh}CH WRAP`}</span>
+    `;
+    btn.querySelector(".arp-ch-title").textContent = `${opt.icon || "🎛️"} ${opt.shortLabel || opt.id}`;
+    btn.querySelector(".arp-ch-sub").textContent = opt.label;
+    btn.addEventListener("click", () => {
+      initAudio();
+      setAudioOutputChannelMode(opt.id, true);
+      renderAudioRoutingPopover();
+    });
+    chGridEl.appendChild(btn);
+  });
+}
+
 function updateAudioOutputRouteBadge() {
   const badge = document.getElementById("audioOutputRouteBadge");
   if (!badge) return;
-  const maxHwCh = (audioCtx && audioCtx.destination && audioCtx.destination.maxChannelCount) ? audioCtx.destination.maxChannelCount : 2;
+  const maxHwCh = getDetectedHardwareChannelCount();
   const routing = (window.MusicTheory && window.MusicTheory.computeAudioChannelGains)
     ? window.MusicTheory.computeAudioChannelGains(selectedAudioChannelMode, maxHwCh, "center")
-    : { shortLabel: "Ch 1+2", label: "Stereo (Ch 1+2)" };
+    : { shortLabel: "Ch 1+2", label: "Stereo (Ch 1+2)", targetChannels: [1, 2] };
 
-  badge.textContent = routing.shortLabel || "Ch 1+2";
+  const maxTargetCh = Array.isArray(routing.targetChannels) && routing.targetChannels.length
+    ? Math.max(...routing.targetChannels)
+    : 2;
+  const exceedsHw = (selectedAudioChannelMode !== "all_multi" && maxTargetCh > maxHwCh);
+
+  badge.textContent = exceedsHw
+    ? `${routing.shortLabel || "Ch"} → ${maxHwCh}ch`
+    : `${routing.shortLabel || "Ch 1+2"} (${maxHwCh}ch)`;
+  badge.classList.toggle("is-folded", exceedsHw);
+
   const devSelect = document.getElementById("audioOutputSelect");
   const devName = (devSelect && devSelect.selectedOptions[0]) ? devSelect.selectedOptions[0].textContent : "System Default";
-  badge.title = `Active Audio Sink: ${devName} • Channel Mode: ${routing.label || selectedAudioChannelMode} (${maxHwCh} HW Ch max)`;
+  badge.title = exceedsHw
+    ? `Active Audio Sink: ${devName} • Requested ${routing.label}, but browser detects ${maxHwCh} HW Ch (mirrored onto Ch 1..${maxHwCh}). Use a multi-channel output for discrete Ch ${maxTargetCh}.`
+    : `Active Audio Sink: ${devName} • Channel Mode: ${routing.label || selectedAudioChannelMode} (${maxHwCh} HW Ch max)`;
+
+  syncAudioChannelSelectOptions();
 }
 
 function setAudioOutputChannelMode(channelMode, playConfirm = false) {
@@ -222,6 +415,7 @@ function setAudioOutputChannelMode(channelMode, playConfirm = false) {
     localStorage.setItem("piano_audio_output_channel", selectedAudioChannelMode);
   } catch (e) {}
 
+  syncAudioChannelSelectOptions();
   const chSelect = document.getElementById("audioOutputChannelSelect");
   if (chSelect && chSelect.value !== selectedAudioChannelMode) {
     chSelect.value = selectedAudioChannelMode;
@@ -231,6 +425,13 @@ function setAudioOutputChannelMode(channelMode, playConfirm = false) {
     setupWebAudioChannelRouter();
   } else {
     updateAudioOutputRouteBadge();
+  }
+
+  broadcastAudioRoutingToVocalStudio();
+
+  const pop = document.getElementById("audioRoutingPopover");
+  if (pop && pop.style.display !== "none") {
+    renderAudioRoutingPopover();
   }
 
   if (playConfirm) {
@@ -246,6 +447,11 @@ async function routeAudioViaMediaStreamBridge(sinkVal) {
     if (!mediaStreamDestNode) {
       mediaStreamDestNode = audioCtx.createMediaStreamDestination();
     }
+    try {
+      const targetCh = getDetectedHardwareChannelCount();
+      mediaStreamDestNode.channelCount = Math.max(2, Math.min(32, targetCh));
+      mediaStreamDestNode.channelCountMode = "explicit";
+    } catch (e) {}
     if (!audioSinkBridgeElement) {
       audioSinkBridgeElement = new Audio();
       audioSinkBridgeElement.autoplay = true;
@@ -454,15 +660,34 @@ async function initAudioOutputRouting() {
   const refreshBtn = document.getElementById("refreshAudioDevicesBtn");
   const pickerBtn = document.getElementById("openAudioPickerBtn");
   const testBtn = document.getElementById("testAudioOutputBtn");
+  const routeBtn = document.getElementById("audioRoutingPanelBtn");
+  const closeBtn = document.getElementById("audioRoutingCloseBtn");
+  const popoverScanBtn = document.getElementById("audioRoutingPopoverScanBtn");
+  const popoverTestBtn = document.getElementById("audioRoutingPopoverTestBtn");
+  const syncVocalToggle = document.getElementById("syncVocalOutputToggle");
 
   try {
     const saved = localStorage.getItem("piano_audio_output_device");
     if (saved) selectedAudioOutputId = saved;
     const savedCh = localStorage.getItem("piano_audio_output_channel");
     if (savedCh) selectedAudioChannelMode = savedCh;
+    const savedSync = localStorage.getItem("piano_sync_vocal_output");
+    if (savedSync !== null) syncVocalAudioOutput = (savedSync === "1");
   } catch (e) {}
 
+  if (syncVocalToggle) {
+    syncVocalToggle.checked = Boolean(syncVocalAudioOutput);
+    syncVocalToggle.addEventListener("change", (e) => {
+      syncVocalAudioOutput = Boolean(e.target.checked);
+      try { localStorage.setItem("piano_sync_vocal_output", syncVocalAudioOutput ? "1" : "0"); } catch (err) {}
+      if (syncVocalAudioOutput) {
+        broadcastAudioRoutingToVocalStudio();
+      }
+    });
+  }
+
   if (channelSelect) {
+    syncAudioChannelSelectOptions();
     channelSelect.value = selectedAudioChannelMode;
     channelSelect.addEventListener("change", (e) => {
       initAudio();
@@ -478,16 +703,26 @@ async function initAudioOutputRouting() {
 
   if (refreshBtn) {
     refreshBtn.addEventListener("click", async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+        setAudioRoutingPopoverOpen(true);
+        return;
+      }
       if (cachedAudioOutputs.length <= 1) {
         await requestAudioOutputAccess();
       } else {
         await updateAudioOutputDeviceList(true);
       }
+      const pop = document.getElementById("audioRoutingPopover");
+      if (pop && pop.style.display !== "none") renderAudioRoutingPopover();
     });
   }
 
   if (pickerBtn) {
     pickerBtn.addEventListener("click", async () => {
+      if (!navigator.mediaDevices || (!navigator.mediaDevices.selectAudioOutput && !navigator.mediaDevices.getUserMedia)) {
+        setAudioRoutingPopoverOpen(true);
+        return;
+      }
       await openNativeAudioOutputPicker();
     });
   }
@@ -497,6 +732,45 @@ async function initAudioOutputRouting() {
       playTestAudioChime();
     });
   }
+
+  if (routeBtn) {
+    routeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const pop = document.getElementById("audioRoutingPopover");
+      const isOpen = pop && pop.style.display !== "none";
+      setAudioRoutingPopoverOpen(!isOpen);
+    });
+  }
+
+  if (closeBtn) {
+    closeBtn.addEventListener("click", () => setAudioRoutingPopoverOpen(false));
+  }
+
+  if (popoverScanBtn) {
+    popoverScanBtn.addEventListener("click", async () => {
+      await requestAudioOutputAccess();
+      renderAudioRoutingPopover();
+    });
+  }
+
+  if (popoverTestBtn) {
+    popoverTestBtn.addEventListener("click", () => {
+      playTestAudioChime();
+    });
+  }
+
+  document.addEventListener("click", (e) => {
+    const pop = document.getElementById("audioRoutingPopover");
+    if (pop && pop.style.display !== "none" && !e.target.closest("#audioOutputControl")) {
+      setAudioRoutingPopoverOpen(false);
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      setAudioRoutingPopoverOpen(false);
+    }
+  });
 
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
     navigator.mediaDevices.addEventListener("devicechange", () => {
@@ -784,6 +1058,12 @@ async function setAudioOutputDevice(deviceId, isUserAction = true) {
   }
 
   updateAudioOutputRouteBadge();
+  broadcastAudioRoutingToVocalStudio();
+
+  const pop = document.getElementById("audioRoutingPopover");
+  if (pop && pop.style.display !== "none") {
+    renderAudioRoutingPopover();
+  }
 }
 
 // UNIFIED MULTI-INSTRUMENT WEB AUDIO SYNTHESIZER (11 AUTHENTIC TIMBRES)

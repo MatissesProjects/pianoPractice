@@ -402,6 +402,7 @@ let isUsingMediaStreamBridge = false;
 const authorizedAudioDevicesMap = new Map();
 let selectedAudioOutputId = "default";
 let cachedAudioOutputs = [];
+let syncVocalAudioOutput = false;
 
 // MIDI Hardware & 16-Channel Telemetry State
 let midiAccess = null;

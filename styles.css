@@ -79,13 +79,15 @@ body {
 }
 
 .audio-output-control {
+  position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.65rem;
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: 12px;
-  padding: 0.45rem 0.85rem;
+  padding: 0.5rem 0.85rem;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
 }
 
@@ -97,7 +99,14 @@ body {
 .audio-output-select-wrap {
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
+  gap: 0.22rem;
+}
+
+.audio-output-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
 }
 
 .audio-output-label {
@@ -109,23 +118,24 @@ body {
 }
 
 .audio-output-select {
-  background: rgba(15, 23, 42, 0.7);
+  background: rgba(15, 23, 42, 0.85);
   color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.2rem 0.45rem;
-  font-size: 0.8rem;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 0.34rem 0.55rem;
+  font-size: 0.84rem;
+  font-weight: 600;
   font-family: inherit;
-  max-width: 210px;
-  min-width: 155px;
+  max-width: 265px;
+  min-width: 195px;
   cursor: pointer;
   outline: none;
-  transition: border-color 0.15s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .audio-channel-select {
-  max-width: 175px;
-  min-width: 135px;
+  max-width: 245px;
+  min-width: 185px;
 }
 
 .audio-route-badge {
@@ -135,7 +145,7 @@ body {
   font-size: 0.68rem;
   font-weight: 700;
   font-family: ui-monospace, monospace;
-  padding: 0.12rem 0.42rem;
+  padding: 0.12rem 0.46rem;
   border-radius: 999px;
   background: rgba(56, 189, 248, 0.14);
   border: 1px solid rgba(56, 189, 248, 0.35);
@@ -143,19 +153,316 @@ body {
   white-space: nowrap;
 }
 
+.audio-route-badge.is-folded {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fbbf24;
+}
+
 .audio-output-select:focus, .audio-output-select:hover {
   border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.16);
 }
 
 .audio-output-select option, .audio-output-select optgroup {
-  background: var(--bg-card);
+  background: #0f172a;
   color: var(--text);
 }
 
 .audio-output-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.3rem;
+  gap: 0.32rem;
+}
+
+.audio-action-btn, .audio-route-btn {
+  padding: 0.38rem 0.62rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  gap: 0.25rem;
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+
+.audio-route-btn {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.4);
+  color: #7dd3fc;
+}
+
+.audio-route-btn:hover, .audio-route-btn.is-open {
+  background: rgba(56, 189, 248, 0.25);
+  border-color: #38bdf8;
+  color: #f8fafc;
+}
+
+/* VISUAL AUDIO OUTPUT & CHANNEL ROUTING POPOVER */
+.audio-routing-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 1200;
+  width: min(520px, calc(100vw - 24px));
+  background: #0b1222;
+  border: 1px solid #334155;
+  border-radius: 14px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72), 0 0 22px rgba(56, 189, 248, 0.16);
+  padding: 0.95rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  backdrop-filter: blur(14px);
+}
+
+.arp-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.arp-title {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.arp-subtitle {
+  font-size: 0.74rem;
+  color: #94a3b8;
+  margin-top: 0.15rem;
+}
+
+.arp-header-right {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+.arp-close-btn {
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid #334155;
+  color: #94a3b8;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.arp-close-btn:hover {
+  color: #f8fafc;
+  border-color: #38bdf8;
+}
+
+.arp-notice {
+  font-size: 0.76rem;
+  line-height: 1.4;
+  padding: 0.55rem 0.72rem;
+  border-radius: 9px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fde68a;
+}
+
+.arp-notice.is-info {
+  background: rgba(56, 189, 248, 0.1);
+  border-color: rgba(56, 189, 248, 0.32);
+  color: #bae6fd;
+}
+
+.arp-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.arp-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+}
+
+.arp-mini-btn {
+  background: #1e293b;
+  border: 1px solid #334155;
+  color: #e2e8f0;
+  border-radius: 7px;
+  padding: 0.28rem 0.58rem;
+  font-size: 0.73rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.arp-mini-btn:hover {
+  border-color: #38bdf8;
+  background: #27354c;
+}
+.arp-mini-btn-accent {
+  background: rgba(16, 185, 129, 0.15);
+  border-color: rgba(52, 211, 153, 0.4);
+  color: #6ee7b7;
+}
+.arp-mini-btn-accent:hover {
+  background: rgba(16, 185, 129, 0.25);
+  border-color: #34d399;
+}
+
+.arp-device-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 175px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.arp-device-item {
+  width: 100%;
+  text-align: left;
+  background: #131c2e;
+  border: 1px solid #24324d;
+  border-radius: 9px;
+  padding: 0.48rem 0.68rem;
+  color: #f1f5f9;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  transition: all 0.15s ease;
+}
+.arp-device-item:hover {
+  border-color: #38bdf8;
+  background: #1a2742;
+}
+.arp-device-item.is-selected {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.15);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.25);
+}
+
+.arp-device-main {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.arp-device-name {
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.arp-device-cat {
+  font-size: 0.67rem;
+  color: #94a3b8;
+}
+.arp-device-pill {
+  font-size: 0.64rem;
+  font-weight: 800;
+  font-family: ui-monospace, monospace;
+  padding: 0.14rem 0.42rem;
+  border-radius: 999px;
+  background: #1e293b;
+  color: #94a3b8;
+  flex-shrink: 0;
+}
+.arp-device-item.is-selected .arp-device-pill {
+  background: #38bdf8;
+  color: #082f49;
+}
+
+.arp-channel-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.38rem;
+  max-height: 230px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.arp-ch-tile {
+  background: #131c2e;
+  border: 1px solid #24324d;
+  border-radius: 9px;
+  padding: 0.44rem 0.6rem;
+  color: #f1f5f9;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  text-align: left;
+  transition: all 0.15s ease;
+}
+.arp-ch-tile:hover {
+  border-color: #38bdf8;
+  background: #1a2742;
+}
+.arp-ch-tile.is-selected {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+}
+
+.arp-ch-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.arp-ch-sub {
+  font-size: 0.66rem;
+  color: #94a3b8;
+  margin-top: 0.08rem;
+}
+.arp-ch-tag {
+  font-size: 0.61rem;
+  font-weight: 800;
+  font-family: ui-monospace, monospace;
+  padding: 0.12rem 0.36rem;
+  border-radius: 5px;
+  background: rgba(52, 211, 153, 0.14);
+  color: #34d399;
+  border: 1px solid rgba(52, 211, 153, 0.3);
+  flex-shrink: 0;
+}
+.arp-ch-tag.is-folded {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.32);
+}
+
+.arp-footer {
+  padding-top: 0.55rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.arp-sync-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #cbd5e1;
+  cursor: pointer;
 }
 
 .master-volume-control {
@@ -443,9 +750,9 @@ h1 {
 .midi-channel-menu {
   position: absolute;
   top: calc(100% + 8px);
-  left: 0;
+  right: 0;
   z-index: 1000;
-  width: 300px;
+  width: min(320px, calc(100vw - 24px));
   background: #090e1a;
   border: 1px solid #334155;
   border-radius: 10px;
