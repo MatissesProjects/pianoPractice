@@ -237,4 +237,57 @@ console.log("=== Running Vocal Studio Theory, Bounds, Exercises & Portability Te
   console.log("✔ Deep-Voice Automation Test 5: Deep Bass DSP, sweet-spot tessitura auto-tuning, voice auto-detect & song recommender passed");
 }
 
+// Test 6: Direct Output Channel Dropdown, Multi-Channel Gain Matrix & Output Router
+{
+  const VocalAudio = require(path.join(__dirname, "..", "js", "vocal-audio.js"));
+  assert.strictEqual(typeof VocalAudio.computeVocalChannelGains, "function");
+  assert.strictEqual(typeof VocalAudio.getVocalChannelOptions, "function");
+
+  // 6.1 Stereo & Discrete L/R gain vectors on 2-channel hardware
+  const st = VocalAudio.computeVocalChannelGains("stereo", 2);
+  assert.deepStrictEqual(st.leftBusGains.slice(0, 2), [1, 0]);
+  assert.deepStrictEqual(st.rightBusGains.slice(0, 2), [0, 1]);
+  assert.strictEqual(st.exceedsHardware, false);
+
+  const ch1 = VocalAudio.computeVocalChannelGains("ch1", 2);
+  assert.ok(ch1.leftBusGains[0] > 0 && ch1.rightBusGains[0] > 0 && ch1.leftBusGains[1] === 0 && ch1.rightBusGains[1] === 0);
+
+  const ch2 = VocalAudio.computeVocalChannelGains("ch2", 2);
+  assert.ok(ch2.leftBusGains[1] > 0 && ch2.rightBusGains[1] > 0 && ch2.leftBusGains[0] === 0 && ch2.rightBusGains[0] === 0);
+
+  // 6.2 Multi-channel routing on 8-channel interface vs honest exceedsHardware flag on 2-channel device
+  const ch34On8 = VocalAudio.computeVocalChannelGains("ch3_4", 8);
+  assert.strictEqual(ch34On8.exceedsHardware, false);
+  assert.strictEqual(ch34On8.leftBusGains[2], 1.0);
+  assert.strictEqual(ch34On8.rightBusGains[3], 1.0);
+
+  const ch34On2 = VocalAudio.computeVocalChannelGains("ch3_4", 2);
+  assert.strictEqual(ch34On2.exceedsHardware, true, "Selecting Ch 3+4 on 2-channel hardware must honestly report exceedsHardware=true");
+
+  // 6.3 Dynamic >8 channel options generation for 12-channel interface
+  const opts12 = VocalAudio.getVocalChannelOptions(12);
+  assert.ok(opts12.some(o => o.id === "ch9_10"), "12-channel interface must dynamically expose Ch 9+10");
+  assert.ok(opts12.some(o => o.id === "ch12"), "12-channel interface must dynamically expose Ch 12");
+
+  // 6.4 VocalAudioEngine channel mode state & summary
+  const eng = new VocalAudio.VocalAudioEngine();
+  const resCh2 = eng.setOutputChannelMode("ch2");
+  assert.strictEqual(resCh2.channelMode, "ch2");
+  assert.strictEqual(resCh2.exceedsHardware, false);
+  assert.ok(resCh2.channelSummary.includes("Ch 2"));
+
+  const resCh56 = eng.setOutputChannelMode("ch5_6");
+  assert.strictEqual(resCh56.channelMode, "ch5_6");
+  assert.strictEqual(resCh56.exceedsHardware, true);
+  assert.ok(resCh56.channelSummary.includes("→ 2ch"));
+
+  // 6.5 Verify UI controls in vocal-app.js
+  const appSrc = fs.readFileSync(path.join(__dirname, "..", "js", "vocal-app.js"), "utf8");
+  ["audioOutputSelect", "audioChannelSelect", "audioChannelMultiGroup", "scanOutputsBtn", "testOutputBtn", "hwChannelBadge"].forEach(ctrl => {
+    assert.ok(appSrc.includes(`data-vs="${ctrl}"`), `vocal-app.js must include audio routing UI control ${ctrl}`);
+  });
+
+  console.log("✔ Channel Routing Test 6: Direct Output Channel dropdown, multi-channel gain matrix & honest HW status passed");
+}
+
 console.log("=== ALL VOCAL STUDIO THEORY, BOUNDS & PORTABILITY TESTS PASSED! ===");

@@ -67,12 +67,17 @@
       this.isMicActive = false;
       this.selectedInputId = "";
       this.selectedOutputId = "";
+      this.selectedChannelMode = "stereo";
       this.rawMusicMode = true; // echoCancellation/noiseSuppression/autoGainControl OFF for singing!
       this.micGain = 1.6;       // Gentle pre-boost for Raw Vocal Mode quiet mics (1.0x - 4.0x)
       this.noiseGateRms = 0.005;
       this.hardwareChannelCount = 2;
       this.sinkBridgeAudioEl = null;
       this.mediaStreamDest = null;
+      this.isUsingMediaStreamBridge = false;
+      this.channelSplitter = null;
+      this.channelMerger = null;
+      this.channelRouteNodes = [];
     }
 
     ensureAudioContext() {
@@ -89,6 +94,11 @@
 
         this.synthMasterGain = this.audioCtx.createGain();
         this.synthMasterGain.gain.value = this.synthVolume;
+        try {
+          this.synthMasterGain.channelCount = 2;
+          this.synthMasterGain.channelCountMode = "explicit";
+          this.synthMasterGain.channelInterpretation = "speakers";
+        } catch (e) {}
 
         if (typeof this.audioCtx.createDynamicsCompressor === "function") {
           this.synthLimiter = this.audioCtx.createDynamicsCompressor();
@@ -98,18 +108,126 @@
           this.synthLimiter.attack.value = 0.002;
           this.synthLimiter.release.value = 0.08;
           this.synthMasterGain.connect(this.synthLimiter);
-          this.synthLimiter.connect(this.audioCtx.destination);
-        } else {
-          this.synthMasterGain.connect(this.audioCtx.destination);
         }
 
         this.hardwareChannelCount = (this.audioCtx.destination && this.audioCtx.destination.maxChannelCount) || 2;
+        this.setupOutputChannelRouter();
       }
 
       if (this.audioCtx.state === "suspended" && typeof this.audioCtx.resume === "function") {
         this.audioCtx.resume().catch(() => {});
       }
       return this.audioCtx;
+    }
+
+    setupOutputChannelRouter() {
+      if (!this.audioCtx) return;
+      const ctx = this.audioCtx;
+      const postNode = this.synthLimiter || this.synthMasterGain;
+      if (!postNode) return;
+
+      try { postNode.disconnect(); } catch (e) {}
+      if (this.channelSplitter) { try { this.channelSplitter.disconnect(); } catch (e) {} }
+      if (this.channelMerger) { try { this.channelMerger.disconnect(); } catch (e) {} }
+      this.channelRouteNodes.forEach(pair => {
+        try { pair.leftGain.disconnect(); } catch (e) {}
+        try { pair.rightGain.disconnect(); } catch (e) {}
+      });
+      this.channelRouteNodes = [];
+
+      const maxHwCh = Math.max(2, Math.min(32, (ctx.destination && ctx.destination.maxChannelCount) || 2));
+      this.hardwareChannelCount = maxHwCh;
+      const routing = computeVocalChannelGains(this.selectedChannelMode, maxHwCh);
+      const targetMergerChannels = Math.max(2, Math.min(maxHwCh, routing.activeChannelCount || 2));
+
+      if (ctx.destination) {
+        try {
+          ctx.destination.channelCount = targetMergerChannels;
+          ctx.destination.channelCountMode = "explicit";
+          ctx.destination.channelInterpretation = targetMergerChannels > 2 ? "discrete" : "speakers";
+        } catch (e) {}
+      }
+
+      const finalDest = (this.isUsingMediaStreamBridge && this.mediaStreamDest) ? this.mediaStreamDest : ctx.destination;
+
+      if (typeof ctx.createChannelSplitter === "function" && typeof ctx.createChannelMerger === "function") {
+        try {
+          this.channelSplitter = ctx.createChannelSplitter(2);
+          this.channelMerger = ctx.createChannelMerger(targetMergerChannels);
+          postNode.connect(this.channelSplitter);
+
+          for (let ch = 0; ch < targetMergerChannels; ch++) {
+            const leftGain = ctx.createGain();
+            const rightGain = ctx.createGain();
+            leftGain.gain.value = 0;
+            rightGain.gain.value = 0;
+            this.channelSplitter.connect(leftGain, 0);
+            this.channelSplitter.connect(rightGain, 1);
+            leftGain.connect(this.channelMerger, 0, ch);
+            rightGain.connect(this.channelMerger, 0, ch);
+            this.channelRouteNodes.push({ leftGain, rightGain });
+          }
+
+          this.channelMerger.connect(finalDest);
+          this.applyOutputChannelGainsMatrix();
+          return;
+        } catch (e) {}
+      }
+
+      try { postNode.connect(finalDest); } catch (e) {}
+    }
+
+    applyOutputChannelGainsMatrix() {
+      if (!this.audioCtx || !this.channelRouteNodes.length) return;
+      const maxHwCh = Math.max(2, Math.min(32, (this.audioCtx.destination && this.audioCtx.destination.maxChannelCount) || 2));
+      const routing = computeVocalChannelGains(this.selectedChannelMode, maxHwCh);
+      const numMergerCh = this.channelRouteNodes.length;
+      const now = this.audioCtx.currentTime;
+
+      for (let c = 0; c < numMergerCh; c++) {
+        this.channelRouteNodes[c].leftGain.gain.setValueAtTime(0, now);
+        this.channelRouteNodes[c].leftGain.gain.value = 0;
+        this.channelRouteNodes[c].rightGain.gain.setValueAtTime(0, now);
+        this.channelRouteNodes[c].rightGain.gain.value = 0;
+      }
+
+      for (let i = 0; i < routing.leftBusGains.length; i++) {
+        const lVal = routing.leftBusGains[i] || 0;
+        const rVal = routing.rightBusGains[i] || 0;
+        if (lVal > 0 || rVal > 0) {
+          const targetIdx = i < numMergerCh ? i : (i % numMergerCh);
+          const nextL = Math.min(1.0, (this.channelRouteNodes[targetIdx].leftGain.gain.value || 0) + lVal);
+          const nextR = Math.min(1.0, (this.channelRouteNodes[targetIdx].rightGain.gain.value || 0) + rVal);
+          this.channelRouteNodes[targetIdx].leftGain.gain.setValueAtTime(nextL, now);
+          this.channelRouteNodes[targetIdx].leftGain.gain.value = nextL;
+          this.channelRouteNodes[targetIdx].rightGain.gain.setValueAtTime(nextR, now);
+          this.channelRouteNodes[targetIdx].rightGain.gain.value = nextR;
+        }
+      }
+    }
+
+    async unlockAndEnumerateDevices() {
+      if (typeof navigator === "undefined" || !navigator.mediaDevices) {
+        return { inputs: [], outputs: [], restricted: true };
+      }
+      let unlocked = false;
+      if (typeof navigator.mediaDevices.getUserMedia === "function") {
+        try {
+          const tempStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          tempStream.getTracks().forEach(t => t.stop());
+          unlocked = true;
+        } catch (e) {}
+      }
+      if (!unlocked && typeof navigator.mediaDevices.selectAudioOutput === "function") {
+        try {
+          const picked = await navigator.mediaDevices.selectAudioOutput();
+          if (picked && picked.deviceId) {
+            this.selectedOutputId = picked.deviceId;
+          }
+        } catch (e) {}
+      }
+      const res = await this.enumerateDevices();
+      return { ...res, restricted: false };
     }
 
     async enumerateDevices() {
@@ -657,20 +775,23 @@
       }
 
       // If pitch shift is requested (or Web Audio decoding is available for shifted playback), use OLA Pitch Shifter!
-      if (semitones !== 0 && this.lastRecordingBlob && VocalExpression && typeof VocalExpression.pitchShiftPcmOLA === "function") {
+      const needsChannelRoute = (this.selectedChannelMode && this.selectedChannelMode !== "stereo");
+      if ((semitones !== 0 || needsChannelRoute) && this.lastRecordingBlob) {
         try {
           const ctx = this.ensureAudioContext();
           const arrayBuf = await this.lastRecordingBlob.arrayBuffer();
           const decoded = await ctx.decodeAudioData(arrayBuf.slice(0));
           const chCount = Math.min(2, decoded.numberOfChannels || 1);
-          const shiftedBuf = ctx.createBuffer(chCount, decoded.length, decoded.sampleRate);
+          const playBuf = ctx.createBuffer(chCount, decoded.length, decoded.sampleRate);
           for (let c = 0; c < chCount; c++) {
             const inputData = decoded.getChannelData(c);
-            const shifted = VocalExpression.pitchShiftPcmOLA(inputData, semitones, decoded.sampleRate);
-            shiftedBuf.copyToChannel(shifted, c);
+            const processed = (semitones !== 0 && VocalExpression && typeof VocalExpression.pitchShiftPcmOLA === "function")
+              ? VocalExpression.pitchShiftPcmOLA(inputData, semitones, decoded.sampleRate)
+              : inputData;
+            playBuf.copyToChannel(processed, c);
           }
           const src = ctx.createBufferSource();
-          src.buffer = shiftedBuf;
+          src.buffer = playBuf;
           const outBus = this.synthLimiter || ctx.destination;
           const replayGain = ctx.createGain();
           replayGain.gain.value = 0.95;
@@ -825,7 +946,7 @@
     }
 
     /**
-     * Routes reference synth output to a chosen speaker / VoiceMeeter VAIO device via `setSinkId`
+     * Routes reference synth & playback output to a chosen speaker / VoiceMeeter VAIO device via `setSinkId`
      * and reports the actual exposed hardware channel count honestly.
      */
     async setOutputDevice(deviceId) {
@@ -836,38 +957,90 @@
       try {
         if (typeof ctx.setSinkId === "function") {
           await ctx.setSinkId(this.selectedOutputId);
+          if (this.isUsingMediaStreamBridge) {
+            this.isUsingMediaStreamBridge = false;
+            if (this.sinkBridgeAudioEl) {
+              try { this.sinkBridgeAudioEl.pause(); } catch (e) {}
+            }
+          }
           routedVia = "AudioContext.setSinkId";
         } else if (typeof Audio !== "undefined" && typeof ctx.createMediaStreamDestination === "function") {
-          if (!this.mediaStreamDest) {
-            this.mediaStreamDest = ctx.createMediaStreamDestination();
-            const outNode = this.synthLimiter || this.synthMasterGain;
-            try { outNode.disconnect(ctx.destination); } catch (e) {}
-            outNode.connect(this.mediaStreamDest);
-          }
-          if (!this.sinkBridgeAudioEl) {
-            this.sinkBridgeAudioEl = new Audio();
-            this.sinkBridgeAudioEl.srcObject = this.mediaStreamDest.stream;
-            this.sinkBridgeAudioEl.autoplay = true;
-          }
-          if (typeof this.sinkBridgeAudioEl.setSinkId === "function") {
-            await this.sinkBridgeAudioEl.setSinkId(this.selectedOutputId);
-            await this.sinkBridgeAudioEl.play().catch(() => {});
-            routedVia = "HTMLAudioElement.setSinkId";
+          if (!this.selectedOutputId) {
+            this.isUsingMediaStreamBridge = false;
+            if (this.sinkBridgeAudioEl) {
+              try { this.sinkBridgeAudioEl.pause(); } catch (e) {}
+            }
+            routedVia = "default";
+          } else {
+            if (!this.mediaStreamDest) {
+              this.mediaStreamDest = ctx.createMediaStreamDestination();
+            }
+            if (!this.sinkBridgeAudioEl) {
+              this.sinkBridgeAudioEl = new Audio();
+              this.sinkBridgeAudioEl.autoplay = true;
+            }
+            if (this.sinkBridgeAudioEl.srcObject !== this.mediaStreamDest.stream) {
+              this.sinkBridgeAudioEl.srcObject = this.mediaStreamDest.stream;
+            }
+            if (typeof this.sinkBridgeAudioEl.setSinkId === "function") {
+              await this.sinkBridgeAudioEl.setSinkId(this.selectedOutputId);
+              this.isUsingMediaStreamBridge = true;
+              await this.sinkBridgeAudioEl.play().catch(() => {});
+              routedVia = "HTMLAudioElement.setSinkId";
+            }
           }
         }
       } catch (e) {
         routedVia = "fallback";
       }
 
-      this.hardwareChannelCount = (ctx.destination && ctx.destination.maxChannelCount) || 2;
+      this.setupOutputChannelRouter();
+      const chInfo = computeVocalChannelGains(this.selectedChannelMode, this.hardwareChannelCount);
       return {
         deviceId: this.selectedOutputId,
         routedVia,
+        channelMode: this.selectedChannelMode,
         maxChannelCount: this.hardwareChannelCount,
-        channelSummary: this.hardwareChannelCount > 2
-          ? `${this.hardwareChannelCount} HW Ch — Multi-Channel`
-          : `${this.hardwareChannelCount} HW Ch — Stereo`
+        exceedsHardware: chInfo.exceedsHardware,
+        channelSummary: chInfo.exceedsHardware
+          ? `${this.hardwareChannelCount} HW Ch • ${chInfo.shortLabel} → ${this.hardwareChannelCount}ch`
+          : `${this.hardwareChannelCount} HW Ch • ${chInfo.shortLabel}`
       };
+    }
+
+    setOutputChannelMode(channelMode = "stereo") {
+      this.selectedChannelMode = String(channelMode || "stereo").toLowerCase();
+      if (this.audioCtx) {
+        this.setupOutputChannelRouter();
+      }
+      const maxHwCh = Math.max(2, Math.min(32, (this.audioCtx && this.audioCtx.destination && this.audioCtx.destination.maxChannelCount) || this.hardwareChannelCount || 2));
+      this.hardwareChannelCount = maxHwCh;
+      const chInfo = computeVocalChannelGains(this.selectedChannelMode, maxHwCh);
+      return {
+        channelMode: this.selectedChannelMode,
+        shortLabel: chInfo.shortLabel,
+        label: chInfo.label,
+        maxChannelCount: maxHwCh,
+        exceedsHardware: chInfo.exceedsHardware,
+        channelSummary: chInfo.exceedsHardware
+          ? `${maxHwCh} HW Ch • ${chInfo.shortLabel} → ${maxHwCh}ch`
+          : `${maxHwCh} HW Ch • ${chInfo.shortLabel}`
+      };
+    }
+
+    playTestOutputChime() {
+      try {
+        this.ensureAudioContext();
+        const notes = [60, 64, 67];
+        notes.forEach((midi, idx) => {
+          setTimeout(() => {
+            this.playReferenceNote(midi, 0.34, { gain: 0.3 });
+          }, idx * 115);
+        });
+        return true;
+      } catch (e) {
+        return false;
+      }
     }
 
     setSynthVolume(vol) {
@@ -1242,8 +1415,126 @@
     return mixed;
   }
 
+  // ============================================================================
+  // SELF-CONTAINED MULTI-CHANNEL AUDIO OUTPUT ROUTING MATRIX
+  // ============================================================================
+  const VOCAL_OUTPUT_CHANNEL_MODES = {
+    stereo: { id: "stereo", label: "🔊 Stereo (Ch 1+2 Both)", shortLabel: "Ch 1+2", channels: [1, 2] },
+    ch1: { id: "ch1", label: "◀️ Channel 1 Only (Left / Out 1)", shortLabel: "Ch 1 (L)", channels: [1] },
+    ch2: { id: "ch2", label: "▶️ Channel 2 Only (Right / Out 2)", shortLabel: "Ch 2 (R)", channels: [2] },
+    mono: { id: "mono", label: "⏺️ Mono Sum (Ch 1+2 Equal)", shortLabel: "Mono 1+2", channels: [1, 2] },
+    ch3_4: { id: "ch3_4", label: "🎛️ Channels 3+4 (Aux Pair 2)", shortLabel: "Ch 3+4", channels: [3, 4] },
+    ch5_6: { id: "ch5_6", label: "🎛️ Channels 5+6 (Aux Pair 3)", shortLabel: "Ch 5+6", channels: [5, 6] },
+    ch7_8: { id: "ch7_8", label: "🎛️ Channels 7+8 (Aux Pair 4)", shortLabel: "Ch 7+8", channels: [7, 8] },
+    ch3: { id: "ch3", label: "3️⃣ Channel 3 Only (Out 3)", shortLabel: "Ch 3", channels: [3] },
+    ch4: { id: "ch4", label: "4️⃣ Channel 4 Only (Out 4)", shortLabel: "Ch 4", channels: [4] },
+    ch5: { id: "ch5", label: "5️⃣ Channel 5 Only (Out 5)", shortLabel: "Ch 5", channels: [5] },
+    ch6: { id: "ch6", label: "6️⃣ Channel 6 Only (Out 6)", shortLabel: "Ch 6", channels: [6] },
+    ch7: { id: "ch7", label: "7️⃣ Channel 7 Only (Out 7)", shortLabel: "Ch 7", channels: [7] },
+    ch8: { id: "ch8", label: "8️⃣ Channel 8 Only (Out 8)", shortLabel: "Ch 8", channels: [8] },
+    all_multi: { id: "all_multi", label: "📡 All Hardware Channels (1..N)", shortLabel: "All Ch", channels: [1, 2] }
+  };
+
+  function getVocalChannelOptions(maxChannelCount = 2) {
+    const hwMax = Math.max(2, Math.min(32, parseInt(maxChannelCount, 10) || 2));
+    const list = Object.keys(VOCAL_OUTPUT_CHANNEL_MODES).map(k => {
+      const m = VOCAL_OUTPUT_CHANNEL_MODES[k];
+      const maxReq = Math.max(...m.channels);
+      return {
+        ...m,
+        group: ["stereo", "ch1", "ch2", "mono"].includes(k) ? "primary" : "multi",
+        isHardwareNative: k === "all_multi" ? true : maxReq <= hwMax
+      };
+    });
+    for (let ch = 9; ch <= hwMax; ch += 2) {
+      if (ch + 1 <= hwMax) {
+        list.push({
+          id: `ch${ch}_${ch + 1}`,
+          label: `🎛️ Channels ${ch}+${ch + 1} (Aux Pair)`,
+          shortLabel: `Ch ${ch}+${ch + 1}`,
+          channels: [ch, ch + 1],
+          group: "multi",
+          isHardwareNative: true
+        });
+      }
+    }
+    for (let ch = 9; ch <= hwMax; ch++) {
+      list.push({
+        id: `ch${ch}`,
+        label: `🎛️ Channel ${ch} Only (Out ${ch})`,
+        shortLabel: `Ch ${ch}`,
+        channels: [ch],
+        group: "multi",
+        isHardwareNative: true
+      });
+    }
+    return list;
+  }
+
+  function computeVocalChannelGains(channelMode = "stereo", hardwareChannelCount = 2) {
+    const modeStr = String(channelMode || "stereo").toLowerCase();
+    const hwCount = Math.max(2, Math.min(32, parseInt(hardwareChannelCount, 10) || 2));
+    let targetChannels = [1, 2];
+
+    if (modeStr === "ch1") targetChannels = [1];
+    else if (modeStr === "ch2") targetChannels = [2];
+    else if (modeStr === "stereo" || modeStr === "mono") targetChannels = [1, 2];
+    else if (modeStr === "all_multi") targetChannels = Array.from({ length: hwCount }, (_, i) => i + 1);
+    else {
+      const pairMatch = modeStr.match(/^ch(\d+)_(\d+)$/);
+      const singleMatch = modeStr.match(/^ch(\d+)$/);
+      if (pairMatch) targetChannels = [parseInt(pairMatch[1], 10), parseInt(pairMatch[2], 10)];
+      else if (singleMatch) targetChannels = [parseInt(singleMatch[1], 10)];
+    }
+
+    const maxTarget = Math.max(...targetChannels, 2);
+    const activeChannelCount = Math.min(32, Math.max(hwCount, maxTarget));
+    const leftBusGains = new Array(activeChannelCount).fill(0);
+    const rightBusGains = new Array(activeChannelCount).fill(0);
+
+    if (modeStr === "stereo") {
+      leftBusGains[0] = 1.0;
+      rightBusGains[1] = 1.0;
+    } else if (modeStr === "mono") {
+      leftBusGains[0] = 0.7; rightBusGains[0] = 0.7;
+      leftBusGains[1] = 0.7; rightBusGains[1] = 0.7;
+    } else if (modeStr === "all_multi") {
+      for (let i = 0; i < activeChannelCount; i++) {
+        if (i % 2 === 0) { leftBusGains[i] = 0.85; rightBusGains[i] = 0.35; }
+        else { leftBusGains[i] = 0.35; rightBusGains[i] = 0.85; }
+      }
+    } else if (targetChannels.length === 2) {
+      leftBusGains[targetChannels[0] - 1] = 1.0;
+      rightBusGains[targetChannels[1] - 1] = 1.0;
+    } else if (targetChannels.length === 1) {
+      leftBusGains[targetChannels[0] - 1] = 0.85;
+      rightBusGains[targetChannels[0] - 1] = 0.85;
+    }
+
+    const info = VOCAL_OUTPUT_CHANNEL_MODES[modeStr] || {
+      id: modeStr,
+      label: `Channels ${targetChannels.join("+")}`,
+      shortLabel: `Ch ${targetChannels.join("+")}`
+    };
+
+    return {
+      channelMode: modeStr,
+      activeChannelCount,
+      hardwareChannelCount: hwCount,
+      targetChannels,
+      leftBusGains,
+      rightBusGains,
+      exceedsHardware: modeStr !== "all_multi" && maxTarget > hwCount,
+      shortLabel: info.shortLabel,
+      label: info.label
+    };
+  }
+
   return {
     VocalAudioEngine,
+    VOCAL_OUTPUT_CHANNEL_MODES,
+    getVocalChannelOptions,
+    computeVocalChannelGains,
     encodePcmToWav,
     synthesizeBackingTrackPcm,
     mixVoiceAndBackingPcm,

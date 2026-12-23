@@ -4681,6 +4681,53 @@ const {
   console.log("✔ Test 52: 🎛️ Milestone 60-61 Multi-Track Vocal Studio, Auto-Align & Music Retiming Integration passed");
 }
 
+// ============================================================================
+// TEST 53: Milestone 62 Enhanced UI Audio Output, Visual Routing Popover & Direct Channel Selection
+// ============================================================================
+{
+  const fs = require("fs");
+  const path = require("path");
+  const src = loadProjectSources();
+
+  // 53.1 Piano Lab Visual Routing Popover & Labeled Controls DOM Integrity
+  [
+    'id="audioRoutingPanelBtn"',
+    'id="audioRoutingPopover"',
+    'id="audioRoutingCloseBtn"',
+    'id="audioRoutingStatusNotice"',
+    'id="audioRoutingDeviceList"',
+    'id="audioRoutingChannelGrid"',
+    'id="audioRoutingHwPill"',
+    'id="syncVocalOutputToggle"',
+    'id="audioRoutingPopoverScanBtn"',
+    'id="audioRoutingPopoverTestBtn"'
+  ].forEach(attr => {
+    assert.ok(src.html.includes(attr), `index.html must include ${attr} for enhanced audio routing UI`);
+  });
+
+  // 53.2 Dynamic Channel Dropdown, Popover Renderer & Vocal Studio Sync Event Wiring
+  [
+    "function getDetectedHardwareChannelCount()",
+    "function syncAudioChannelSelectOptions()",
+    "function broadcastAudioRoutingToVocalStudio()",
+    "function setAudioRoutingPopoverOpen(isOpen)",
+    "function renderAudioRoutingPopover()",
+    "piano-audio-routing-changed"
+  ].forEach(fnSig => {
+    assert.ok(src.combinedScript.includes(fnSig), `audio-engine.js must define ${fnSig}`);
+  });
+
+  // 53.3 Vocal Studio Direct Channel Dropdown & Multi-Channel Router Integration
+  const vocalAppSrc = fs.readFileSync(path.join(__dirname, "..", "vocal-studio", "js", "vocal-app.js"), "utf8");
+  ["audioChannelSelect", "audioChannelMultiGroup", "scanOutputsBtn", "testOutputBtn"].forEach(ctrl => {
+    assert.ok(vocalAppSrc.includes(`data-vs="${ctrl}"`), `vocal-app.js must include direct channel/output UI control ${ctrl}`);
+  });
+
+  assertValidProjectScripts("Test 53");
+  assertDomIdIntegrity();
+  console.log("✔ Test 53: 🎛️ Milestone 62 Enhanced UI Audio Output, Visual Routing Popover & Direct Channel Selection passed");
+}
+
 console.log("=== ALL SCORE ENGINE & BASS CLEF ALIGNMENT TESTS PASSED! ===");
 
 

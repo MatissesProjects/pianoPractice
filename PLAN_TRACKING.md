@@ -787,6 +787,17 @@
   - [x] **Automated Verification (`vocal-studio/tests/test_multitrack.js`, `vocal-studio/tests/test_bounds_and_theory.js`, `tests/test_score_engine.js` Test 52)**:
     - [x] Verified Track CRUD, stereo panning, anti-clipping, WSOLA pitch preservation (`< 15 cents` via `PitchEngine`), cross-harmony start-offset recovery (`-240ms / +180ms`), joint 1.10x tempo+shift recovery, non-linear rubato elastic DTW improvement, auto-matching piano backing to a slower/delayed vocal take, bit-for-bit `Play All + Piano` vs `Download Full Mix (.wav)` parity, standalone zero-upward-dependency audit, and host integration — **102/102 automated tests passing**.
 
+- [x] **Milestone 62: Enhanced UI Audio Output & Direct Channel Routing (`AUDIO_ROUTING_UI_PLAN.md`)**
+  - [x] **Piano Practice Lab Visual Audio & Channel Routing UI (`index.html`, `styles.css`, `js/state.js`, `js/audio-engine.js`)**:
+    - [x] Widened and polished `#audioOutputSelect` and `#audioOutputChannelSelect` with labeled action buttons (`🎛️ Route`, `🔄 Scan`, `✨ Pick`, `🔔 Test`) and right-edge-safe `.midi-channel-menu`.
+    - [x] Added interactive **Visual Audio & Channel Routing Popover (`#audioRoutingPopover`)** with clickable output device cards, visual channel tile grid (`NATIVE` vs `2CH WRAP` honest tags), inline `file://` / device-unlock guidance notices, and an optional **Sync to Vocal Studio** toggle (`#syncVocalOutputToggle`).
+    - [x] Upgraded `js/audio-engine.js` to dynamically expand `#audioOutputChannelSelect` for `>8` hardware channels, show honest folded-channel indicators on `#audioOutputRouteBadge`, and configure `mediaStreamDestNode.channelCount`.
+  - [x] **Vocal Studio Direct Output Channel Dropdown & Multi-Channel Router (`vocal-studio/js/vocal-audio.js`, `vocal-studio/js/vocal-app.js`, `vocal-studio/styles.css`)**:
+    - [x] Added a directly selectable **Channel dropdown** (`data-vs="audioChannelSelect"`), **🔍 Scan** (`data-vs="scanOutputsBtn"`), and **🔔 Test** (`data-vs="testOutputBtn"`) next to Vocal Studio's `Output:` selector.
+    - [x] Implemented self-contained multi-channel Web Audio splitter/merger routing (`computeVocalChannelGains`, `getVocalChannelOptions`, `setupOutputChannelRouter`, `setOutputChannelMode`, `unlockAndEnumerateDevices`, `playTestOutputChime`) with optional `piano-audio-routing-changed` DOM event sync and zero upward dependencies.
+  - [x] **Automated Verification (`tests/test_score_engine.js` Test 53, `vocal-studio/tests/test_bounds_and_theory.js` Test 6)**:
+    - [x] Verified Piano Lab popover DOM/script integrity, Vocal Studio direct channel dropdown, multi-channel gain vectors, honest `exceedsHardware` detection, dynamic `>8ch` option generation, and zero-upward-dependency portability — **104/104 automated tests passing**.
+
 
 
 

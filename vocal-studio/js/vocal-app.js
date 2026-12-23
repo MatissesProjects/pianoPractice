@@ -72,7 +72,9 @@
       noiseGateRms: 0.005,
       micGain: 1.6,
       rawMusicMode: true,
-      synthVolume: 0.55
+      synthVolume: 0.55,
+      outputDeviceId: "",
+      outputChannelMode: "stereo"
     };
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
@@ -132,10 +134,31 @@
           </div>
           <div class="vs-io-group">
             <span>Output:</span>
-            <select class="vs-select" data-vs="audioOutputSelect" aria-label="Audio Output Device">
+            <select class="vs-select vs-output-select" data-vs="audioOutputSelect" aria-label="Audio Output Device">
               <option value="">Default Output</option>
             </select>
-            <span class="vs-hw-pill" data-vs="hwChannelBadge">2 HW Ch — Stereo</span>
+            <span>Channel:</span>
+            <select class="vs-select vs-channel-select" data-vs="audioChannelSelect" aria-label="Audio Output Channel Routing" title="Select output channel directly (Stereo, Left, Right, or Multi-Channel Interface outputs)">
+              <option value="stereo">🔊 Stereo (Ch 1+2 Both)</option>
+              <option value="ch1">◀️ Channel 1 Only (Left / Out 1)</option>
+              <option value="ch2">▶️ Channel 2 Only (Right / Out 2)</option>
+              <option value="mono">⏺️ Mono Sum (Ch 1+2 Equal)</option>
+              <optgroup label="─── Multi-Channel Interface ───" data-vs="audioChannelMultiGroup">
+                <option value="ch3_4">🎛️ Channels 3+4 (Aux Pair 2)</option>
+                <option value="ch5_6">🎛️ Channels 5+6 (Aux Pair 3)</option>
+                <option value="ch7_8">🎛️ Channels 7+8 (Aux Pair 4)</option>
+                <option value="ch3">3️⃣ Channel 3 Only (Out 3)</option>
+                <option value="ch4">4️⃣ Channel 4 Only (Out 4)</option>
+                <option value="ch5">5️⃣ Channel 5 Only (Out 5)</option>
+                <option value="ch6">6️⃣ Channel 6 Only (Out 6)</option>
+                <option value="ch7">7️⃣ Channel 7 Only (Out 7)</option>
+                <option value="ch8">8️⃣ Channel 8 Only (Out 8)</option>
+                <option value="all_multi">📡 All Hardware Channels (1..N)</option>
+              </optgroup>
+            </select>
+            <button type="button" class="vs-btn vs-io-btn" data-vs="scanOutputsBtn" title="Unlock & scan all PC audio outputs (VoiceMeeter, VB-Cable, Audio Interface)">🔍 Scan</button>
+            <button type="button" class="vs-btn vs-io-btn" data-vs="testOutputBtn" title="Play test chime through selected Vocal Studio output & channel">🔔 Test</button>
+            <span class="vs-hw-pill" data-vs="hwChannelBadge" title="Detected hardware channels on selected output">2 HW Ch • Ch 1+2</span>
             <span>Guide Vol:</span>
             <input type="range" min="0" max="100" value="55" data-vs="synthVolSlider" style="width:74px;" aria-label="Reference Guide Volume">
             <span>A4:</span>
@@ -1284,22 +1307,83 @@
       });
     }
 
-    async function refreshDevices() {
-      const { inputs, outputs } = await audio.enumerateDevices();
+    function formatOutputDeviceIcon(label = "") {
+      const l = String(label || "").toLowerCase();
+      if (/cable|virtual|voicemeeter|vb-audio|blackhole|obs/i.test(l)) return "🔀";
+      if (/focusrite|scarlett|motu|steinberg|behringer|rode|yamaha|apollo|interface|dac|usb audio/i.test(l)) return "🎛️";
+      if (/headphone|headset|earphone|airpod|buds|iem/i.test(l)) return "🎧";
+      if (/hdmi|displayport|monitor|tv/i.test(l)) return "🖥️";
+      return "🔊";
+    }
+
+    function syncVocalChannelDropdown(maxHwCh = 2, info = null) {
+      const chSel = q("audioChannelSelect");
+      const multiGroup = q("audioChannelMultiGroup");
+      const badge = q("hwChannelBadge");
+      const hwCount = Math.max(2, Math.min(32, parseInt(maxHwCh, 10) || audio.hardwareChannelCount || 2));
+
+      if (multiGroup && chSel) {
+        multiGroup.label = hwCount > 2
+          ? `─── Multi-Channel Interface (${hwCount} HW Ch Active) ───`
+          : `─── Multi-Channel Interface (${hwCount} HW Ch Detected) ───`;
+        multiGroup.querySelectorAll('option[data-dynamic-ch="1"]').forEach(el => el.remove());
+        if (hwCount > 8 && M.VocalAudio && typeof M.VocalAudio.getVocalChannelOptions === "function") {
+          const existing = new Set(Array.from(chSel.options).map(o => o.value));
+          const allOpt = multiGroup.querySelector('option[value="all_multi"]');
+          M.VocalAudio.getVocalChannelOptions(hwCount).forEach(optDef => {
+            if (!existing.has(optDef.id)) {
+              const o = document.createElement("option");
+              o.value = optDef.id;
+              o.dataset.dynamicCh = "1";
+              o.textContent = optDef.label;
+              if (allOpt) multiGroup.insertBefore(o, allOpt);
+              else multiGroup.appendChild(o);
+            }
+          });
+        }
+        const activeMode = audio.selectedChannelMode || settings.outputChannelMode || "stereo";
+        if (Array.from(chSel.options).some(o => o.value === activeMode)) {
+          chSel.value = activeMode;
+        }
+      }
+
+      if (badge) {
+        const res = info || audio.setOutputChannelMode(audio.selectedChannelMode || settings.outputChannelMode || "stereo");
+        badge.textContent = res.channelSummary || `${hwCount} HW Ch • Stereo`;
+        badge.classList.toggle("is-folded", Boolean(res.exceedsHardware));
+        badge.title = res.exceedsHardware
+          ? `Requested ${res.label}, but browser detects ${hwCount} HW Ch (mirrored onto Ch 1..${hwCount}). Select a multi-channel output device for discrete routing.`
+          : `Active Vocal Studio Route: ${res.label} (${hwCount} HW Ch max)`;
+      }
+    }
+
+    async function refreshDevices(unlock = false) {
+      const result = unlock ? await audio.unlockAndEnumerateDevices() : await audio.enumerateDevices();
+      const { inputs, outputs, restricted } = result;
+      if (unlock && restricted) {
+        showAlert("Audio output listing is restricted on file:// — open via http://localhost (e.g. npx serve .) to unlock VoiceMeeter, VB-Cable & Audio Interface outputs.");
+      }
       const inSel = q("micInputSelect");
       if (inSel) {
         const prev = audio.selectedInputId || inSel.value;
         inSel.innerHTML = `<option value="">Default Microphone</option>` +
           inputs.map(d => `<option value="${escapeHtml(d.deviceId)}">${escapeHtml(d.label)}</option>`).join("");
-        if (prev) inSel.value = prev;
+        if (prev && inputs.some(d => d.deviceId === prev)) inSel.value = prev;
       }
       const outSel = q("audioOutputSelect");
       if (outSel) {
-        const prev = audio.selectedOutputId || outSel.value;
-        outSel.innerHTML = `<option value="">Default Output</option>` +
-          outputs.map(d => `<option value="${escapeHtml(d.deviceId)}">${escapeHtml(d.label)}</option>`).join("");
-        if (prev) outSel.value = prev;
+        const prev = audio.selectedOutputId || settings.outputDeviceId || outSel.value;
+        outSel.innerHTML = `<option value="">💻 Default Output</option>` +
+          outputs.map(d => {
+            const icon = formatOutputDeviceIcon(d.label);
+            return `<option value="${escapeHtml(d.deviceId)}">${icon} ${escapeHtml(d.label)}</option>`;
+          }).join("");
+        if (prev && outputs.some(d => d.deviceId === prev)) {
+          outSel.value = prev;
+          audio.selectedOutputId = prev;
+        }
       }
+      syncVocalChannelDropdown(audio.hardwareChannelCount);
     }
 
     async function toggleMic() {
@@ -1856,7 +1940,7 @@
     // EVENT BINDINGS
     // ------------------------------------------------------------------------
     q("micToggleBtn")?.addEventListener("click", toggleMic);
-    q("refreshDevicesBtn")?.addEventListener("click", refreshDevices);
+    q("refreshDevicesBtn")?.addEventListener("click", () => refreshDevices(true));
 
     q("micInputSelect")?.addEventListener("change", async (e) => {
       audio.selectedInputId = e.target.value;
@@ -1892,10 +1976,53 @@
     });
 
     q("audioOutputSelect")?.addEventListener("change", async (e) => {
-      const res = await audio.setOutputDevice(e.target.value);
-      const badge = q("hwChannelBadge");
-      if (badge && res && res.channelSummary) badge.textContent = res.channelSummary;
+      settings.outputDeviceId = e.target.value || "";
+      saveSettings(settings);
+      const res = await audio.setOutputDevice(settings.outputDeviceId);
+      syncVocalChannelDropdown(res && res.maxChannelCount, res);
     });
+
+    q("audioChannelSelect")?.addEventListener("change", (e) => {
+      const mode = e.target.value || "stereo";
+      settings.outputChannelMode = mode;
+      saveSettings(settings);
+      audio.ensureAudioContext();
+      const res = audio.setOutputChannelMode(mode);
+      syncVocalChannelDropdown(res && res.maxChannelCount, res);
+      audio.playTestOutputChime();
+    });
+
+    q("scanOutputsBtn")?.addEventListener("click", async () => {
+      await refreshDevices(true);
+    });
+
+    q("testOutputBtn")?.addEventListener("click", () => {
+      audio.playTestOutputChime();
+    });
+
+    // Optional host header sync (zero upward imports — pure DOM CustomEvent)
+    const handleHostAudioRoutingSync = async (ev) => {
+      if (!state.mounted || !ev || !ev.detail) return;
+      const { deviceId, channelMode } = ev.detail;
+      if (typeof deviceId === "string") {
+        settings.outputDeviceId = deviceId;
+        const outSel = q("audioOutputSelect");
+        if (outSel && Array.from(outSel.options).some(o => o.value === deviceId)) {
+          outSel.value = deviceId;
+        }
+        await audio.setOutputDevice(deviceId);
+      }
+      if (typeof channelMode === "string") {
+        const normalized = (channelMode === "split_hands") ? "stereo" : channelMode;
+        settings.outputChannelMode = normalized;
+        const res = audio.setOutputChannelMode(normalized);
+        syncVocalChannelDropdown(res && res.maxChannelCount, res);
+      }
+      saveSettings(settings);
+    };
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("piano-audio-routing-changed", handleHostAudioRoutingSync);
+    }
 
     q("synthVolSlider")?.addEventListener("input", (e) => {
       settings.synthVolume = Number(e.target.value) / 100;
@@ -3165,6 +3292,9 @@
     if (q("customHoldSlider")) q("customHoldSlider").value = String(settings.customBounds.holdMs);
     if (q("customOctaveCheck")) q("customOctaveCheck").checked = settings.customBounds.octaveForgiving;
     if (q("customVibratoCheck")) q("customVibratoCheck").checked = settings.customBounds.useVibratoCenter;
+    audio.selectedChannelMode = settings.outputChannelMode || "stereo";
+    if (q("audioChannelSelect")) q("audioChannelSelect").value = audio.selectedChannelMode;
+    syncVocalChannelDropdown(audio.hardwareChannelCount);
 
     populateWarmupControls();
     populateSongDropdown();
@@ -3208,6 +3338,9 @@
       getState: () => ({ ...state, settings: { ...settings }, bounds: getBounds() }),
       unmount: () => {
         state.mounted = false;
+        if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+          window.removeEventListener("piano-audio-routing-changed", handleHostAudioRoutingSync);
+        }
         if (state.rafId !== null && typeof cancelAnimationFrame === "function") {
           cancelAnimationFrame(state.rafId);
         }

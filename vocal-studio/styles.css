@@ -123,6 +123,28 @@
   padding: 0.42rem 0.65rem;
   font-size: 0.8rem;
   font-weight: 600;
+  cursor: pointer;
+}
+
+.vocal-studio-root .vs-output-select {
+  min-width: 175px;
+  max-width: 245px;
+}
+
+.vocal-studio-root .vs-channel-select {
+  min-width: 175px;
+  max-width: 235px;
+}
+
+.vocal-studio-root .vs-io-btn {
+  padding: 0.36rem 0.62rem;
+  font-size: 0.76rem;
+}
+
+.vocal-studio-root .vs-hw-pill.is-folded {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fde68a;
+  border-color: rgba(245, 158, 11, 0.45);
 }
 
 .vocal-studio-root .vs-io-bar {
